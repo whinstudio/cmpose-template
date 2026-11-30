@@ -49,8 +49,8 @@ class InsightsConsentController(private val store: InsightsConsentStore, private
 
     /**
      * True while the prompt is to be shown now: [needsAnalyticsPrompt], and not dismissed in this run. The prompt
-     * (InsightsConsentDialog) shows while it is true, and the first-launch paywall waits for it
-     * (AnalyticsLaunchPrompt).
+     * (InsightsConsentDialog) shows while it is true unless the "Update required" screen is up (it stays true behind
+     * it), and the first-launch paywall waits for it (AnalyticsLaunchPrompt).
      */
     val analyticsPromptPending: StateFlow<Boolean> = promptPending.asStateFlow()
 

@@ -4,6 +4,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -18,12 +19,14 @@ import org.koin.compose.koinInject
 
 // Call once in MainScreen: checks at most once a day (every launch while an update is required) and shows
 // the platform's update flow, an "Update available" dialog (iOS) or the "Update required" screen. The screen
-// also opens as soon as the backend answers 426 (signal), whatever the daily check decided.
+// also opens as soon as the backend answers 426 (signal), whatever the daily check decided. While that screen is
+// up, requiredUpdate (RequiredUpdateState) says so: the launch prompts and the first-launch paywall wait for it.
 @Composable
 fun AppUpdateEffect(
     texts: UpdateTexts = UpdateTexts(),
     checker: UpdateChecker = koinInject(),
-    signal: ForcedUpdateSignal = koinInject()
+    signal: ForcedUpdateSignal = koinInject(),
+    requiredUpdate: RequiredUpdateState = koinInject()
 ) {
     var decision by remember { mutableStateOf<UpdateDecision?>(null) }
     var downloaded by remember { mutableStateOf(false) }
@@ -33,7 +36,12 @@ fun AppUpdateEffect(
     LaunchedEffect(checker) {
         decision = checker.check()
         if (decision == UpdateDecision.None && updater.startRecommendedUpdate()) decision = null
+        // Handed over before the screen composes, so what waits for it sees it in the same frame (the 426 signal
+        // reaches requiredUpdate on its own)
+        requiredUpdate.reportDecision(decision)
     }
+    // Gone with this effect: the daily check's screen is down too
+    DisposableEffect(requiredUpdate) { onDispose { requiredUpdate.reportDecision(null) } }
     if (serverRequired) {
         ServerRequiredUpdateDialog(texts = texts, checker = checker, updater = updater)
         return
