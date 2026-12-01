@@ -126,7 +126,7 @@ private fun Plans(
     modifier: Modifier
 ) {
     val texts = LocalPaywallTexts.current
-    val benefits = listOf(texts.benefitRemoveAds, texts.benefitOne, texts.benefitTwo)
+    val benefits = texts.benefits()
     Column(
         modifier = modifier.verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)

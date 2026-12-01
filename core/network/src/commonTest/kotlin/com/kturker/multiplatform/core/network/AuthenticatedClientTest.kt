@@ -1,6 +1,8 @@
 package com.kturker.multiplatform.core.network
 
+import com.kturker.multiplatform.core.domain.DataError
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
@@ -40,6 +42,7 @@ class AuthenticatedClientTest {
         tokens: TokenSource,
         base: String = "http://localhost:18001/",
         onUpgradeRequired: () -> Unit = {},
+        onAccountDeleted: () -> Unit = {},
         clientVersion: String = CLIENT_VERSION,
         handler: MockRequestHandler
     ) = buildBackendClient(
@@ -48,7 +51,8 @@ class AuthenticatedClientTest {
         tokens = tokens,
         isDebug = false,
         clientVersion = clientVersion,
-        onUpgradeRequired = onUpgradeRequired
+        onUpgradeRequired = onUpgradeRequired,
+        onAccountDeleted = onAccountDeleted
     )
 
     // On real time: runTest's virtual clock skips ahead while MockEngine answers on another dispatcher,
@@ -86,6 +90,64 @@ class AuthenticatedClientTest {
         assertEquals(401, error.response.status.value)
         assertEquals(1, tokens.refreshCalls)
     }
+
+    // A token from before the account's deletion: a refreshed one is from the same sign-in, so no second try
+    @Test
+    fun accountDeletedSurfacesWithoutARefresh() = apiTest {
+        val tokens = FakeTokens("old", "new")
+        var calls = 0
+        val c = client(tokens) {
+            calls++
+            respondApiError(code = "ACCOUNT_DELETED")
+        }
+        val error = assertFailsWith<ClientRequestException> { c.get("me") }
+        assertEquals(DataError.Http(code = 401, apiCode = "ACCOUNT_DELETED"), error.toDataErrorWithApiCode())
+        assertEquals(1, calls)
+        assertEquals(0, tokens.refreshCalls)
+    }
+
+    // Any backend call ends the session in one place, not only a screen that handles the error
+    @Test
+    fun accountDeletedCallsTheHookOnce() = apiTest {
+        var deleted = 0
+        val c = client(FakeTokens("old", "new"), onAccountDeleted = { deleted++ }) {
+            respondApiError(code = "ACCOUNT_DELETED")
+        }
+        assertFailsWith<ClientRequestException> { c.get("spaces") }
+        assertEquals(1, deleted)
+    }
+
+    @Test
+    fun anotherUnauthorizedOrAnotherHostLeavesTheHookAlone() = apiTest {
+        var deleted = 0
+        val c = client(FakeTokens("old", "new"), onAccountDeleted = { deleted++ }) { req ->
+            val code = if (req.url.host == "images.example.com") "ACCOUNT_DELETED" else "UNAUTHORIZED"
+            respondApiError(code = code)
+        }
+        assertFailsWith<ClientRequestException> { c.get("spaces") }
+        assertFailsWith<ClientRequestException> { c.get("https://images.example.com/avatar.png") }
+        assertEquals(0, deleted)
+    }
+
+    // Another code (UNAUTHORIZED) is still refreshed once
+    @Test
+    fun anotherUnauthorizedCodeStillRefreshes() = apiTest {
+        val tokens = FakeTokens("old", "new")
+        var calls = 0
+        val c = client(tokens) {
+            calls++
+            respondApiError(code = "UNAUTHORIZED")
+        }
+        assertFailsWith<ClientRequestException> { c.get("me") }
+        assertEquals(2, calls)
+        assertEquals(1, tokens.refreshCalls)
+    }
+
+    private fun MockRequestHandleScope.respondApiError(code: String) = respond(
+        content = """{"error":{"code":"$code","message":"Unauthorized"}}""",
+        status = HttpStatusCode.Unauthorized,
+        headers = headersOf(HttpHeaders.ContentType, "application/json")
+    )
 
     // The same client loads Coil's images: the ID token must never reach a host other than the API's
     @Test

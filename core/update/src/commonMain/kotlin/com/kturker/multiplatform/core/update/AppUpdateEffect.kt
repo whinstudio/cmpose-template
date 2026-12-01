@@ -4,7 +4,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -14,13 +13,20 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.kturker.multiplatform.core.navigation.LaunchPrompt
+import com.kturker.multiplatform.core.navigation.anyPending
+import com.kturker.multiplatform.core.navigation.anyPendingNow
 import kotlinx.coroutines.launch
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 
 // Call once in MainScreen: checks at most once a day (every launch while an update is required) and shows
 // the platform's update flow, an "Update available" dialog (iOS) or the "Update required" screen. The screen
 // also opens as soon as the backend answers 426 (signal), whatever the daily check decided. While that screen is
-// up, requiredUpdate (RequiredUpdateState) says so: the launch prompts and the first-launch paywall wait for it.
+// up, and at launch until the first check answers (a few seconds at most), requiredUpdate (RequiredUpdateState)
+// says so: the launch prompts and the first-launch paywall wait for it. The decision is kept there too, so a
+// recreated Activity shows the same screen at once. "Update available" (iOS) and Play's recommended update
+// (Android) wait while a launch prompt is due.
 @Composable
 fun AppUpdateEffect(
     texts: UpdateTexts = UpdateTexts(),
@@ -28,41 +34,51 @@ fun AppUpdateEffect(
     signal: ForcedUpdateSignal = koinInject(),
     requiredUpdate: RequiredUpdateState = koinInject()
 ) {
-    var decision by remember { mutableStateOf<UpdateDecision?>(null) }
+    val decision by requiredUpdate.decision.collectAsState()
     var downloaded by remember { mutableStateOf(false) }
     val updater = rememberPlatformUpdater(onDownloaded = { downloaded = true })
-    val scope = rememberCoroutineScope()
     val serverRequired by signal.required.collectAsState()
+    // The launch prompts (core/insights' analytics consent dialog), none without such a module
+    val koin = getKoin()
+    val prompts = remember(koin) { koin.getAll<LaunchPrompt>() }
+    val promptPending by remember(prompts) { prompts.anyPending() }.collectAsState(initial = prompts.anyPendingNow())
     LaunchedEffect(checker) {
-        decision = checker.check()
-        if (decision == UpdateDecision.None && updater.startRecommendedUpdate()) decision = null
+        val answer = checker.check()
         // Handed over before the screen composes, so what waits for it sees it in the same frame (the 426 signal
         // reaches requiredUpdate on its own)
-        requiredUpdate.reportDecision(decision)
+        requiredUpdate.reportCheck(answer)
     }
-    // Gone with this effect: the daily check's screen is down too
-    DisposableEffect(requiredUpdate) { onDispose { requiredUpdate.reportDecision(null) } }
+    // Play's flexible update (Android) once the launch prompts are answered or dismissed; offered once per answer
+    LaunchedEffect(decision, promptPending) {
+        if (recommendedUpdateDue(decision = decision, promptPending = promptPending)) {
+            requiredUpdate.startRecommendedUpdate(updater)
+        }
+    }
     if (serverRequired) {
-        ServerRequiredUpdateDialog(texts = texts, checker = checker, updater = updater)
+        RequiredUpdate(texts = texts, checker = checker, updater = updater, knownStoreUrl = null)
         return
     }
     when (val current = decision) {
-        is UpdateDecision.Required -> RequiredUpdateDialog(
+        is UpdateDecision.Required -> RequiredUpdate(
             texts = texts,
-            onUpdate = { scope.launch { updater.startRequiredUpdate(current.storeUrl) } }
+            checker = checker,
+            updater = updater,
+            knownStoreUrl = current.storeUrl
         )
 
-        is UpdateDecision.Available -> UpdateAlertDialog(
-            title = texts.availableTitle,
-            message = texts.availableMessage,
-            confirm = texts.update,
-            dismiss = texts.later,
-            onConfirm = {
-                updater.openStore(current.storeUrl)
-                decision = null
-            },
-            onDismiss = { decision = null }
-        )
+        is UpdateDecision.Available -> if (updateAvailableVisible(promptPending = promptPending)) {
+            UpdateAlertDialog(
+                title = texts.availableTitle,
+                message = texts.availableMessage,
+                confirm = texts.update,
+                dismiss = texts.later,
+                onConfirm = {
+                    updater.openStore(current.storeUrl)
+                    requiredUpdate.clearOffer()
+                },
+                onDismiss = requiredUpdate::clearOffer
+            )
+        }
 
         else -> Unit
     }
@@ -78,16 +94,35 @@ fun AppUpdateEffect(
     }
 }
 
-// The screen shows before the App Store lookup answers (iOS). One lookup at a time: "Update" tapped while it
-// runs opens the page once it answers; tapped after it found nothing, it looks the page up again.
+// "Update available" is an ordinary dialog: it waits while a launch prompt is due (answered or dismissed: it
+// shows), so the two never open together. The "Update required" screen does not wait for anything.
+internal fun updateAvailableVisible(promptPending: Boolean): Boolean = !promptPending
+
+// The check found nothing to require or offer itself (None): Play may still offer a flexible update (Android), and
+// its prompt waits for the launch prompts like "Update available"
+internal fun recommendedUpdateDue(
+    decision: UpdateDecision?,
+    promptPending: Boolean
+): Boolean = decision == UpdateDecision.None && !promptPending
+
+// "Update" needs the App Store page on iOS; Android starts Play's update (or opens Play) without a URL
+internal fun storePageMissing(
+    storeUrl: String?,
+    platform: UpdatePlatform
+): Boolean = storeUrl == null && platform == UpdatePlatform.Ios
+
+// The "Update required" screen, for a 426 (no store page yet) or the daily check (its App Store lookup may have
+// failed). It shows before a missing page is found (iOS). One lookup at a time: "Update" tapped while it runs
+// opens the page once it answers; tapped after it found nothing, it looks the page up again.
 @Composable
-private fun ServerRequiredUpdateDialog(
+private fun RequiredUpdate(
     texts: UpdateTexts,
     checker: UpdateChecker,
-    updater: PlatformUpdater
+    updater: PlatformUpdater,
+    knownStoreUrl: String?
 ) {
     val scope = rememberCoroutineScope()
-    var storeUrl by remember { mutableStateOf<String?>(null) }
+    var storeUrl by remember(knownStoreUrl) { mutableStateOf(knownStoreUrl) }
     var lookingUp by remember { mutableStateOf(false) }
     var openWhenFound by remember { mutableStateOf(false) }
     val lookUp: () -> Unit = {
@@ -106,12 +141,13 @@ private fun ServerRequiredUpdateDialog(
             }
         }
     }
-    LaunchedEffect(checker) { lookUp() }
+    LaunchedEffect(checker, knownStoreUrl) {
+        if (storePageMissing(storeUrl = storeUrl, platform = currentUpdatePlatform)) lookUp()
+    }
     RequiredUpdateDialog(
         texts = texts,
         onUpdate = {
-            // Android starts Play's update (or opens Play) without a URL
-            if (storeUrl != null || currentUpdatePlatform != UpdatePlatform.Ios) {
+            if (!storePageMissing(storeUrl = storeUrl, platform = currentUpdatePlatform)) {
                 scope.launch { updater.startRequiredUpdate(storeUrl) }
             } else {
                 openWhenFound = true

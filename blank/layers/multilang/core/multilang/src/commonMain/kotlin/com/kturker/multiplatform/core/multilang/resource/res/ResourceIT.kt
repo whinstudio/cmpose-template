@@ -32,7 +32,9 @@ internal val resourceIT = StringResourcesUiModel(
     retry = "Riprova",
     paywallNotNow = "Non ora",
     paywallHeadline = "Sblocca Premium",
+    // cmpose:ads
     paywallBenefitRemoveAds = "Rimuovi gli annunci",
+    // /cmpose:ads
     paywallBenefitOne = "Funzione premium uno",
     paywallBenefitTwo = "Funzione premium due",
     paywallContinue = "Continua",

@@ -11,8 +11,10 @@ data class PaywallTexts(
     val notNow: String = "Not now",
     val retry: String = "Try again",
     val headline: String = "Unlock Premium",
-    // Placeholder benefits: list what premium unlocks in your app
+    // Placeholder benefits: list what premium unlocks in your app (benefits() lists them on the screen)
+    // cmpose:ads
     val benefitRemoveAds: String = "Remove ads",
+    // /cmpose:ads
     val benefitOne: String = "Premium feature one",
     val benefitTwo: String = "Premium feature two",
     val continueLabel: String = "Continue",
@@ -69,6 +71,15 @@ internal fun PaywallTexts.message(error: PaywallError): String = when (error) {
         PurchaseFailure.FAILED -> failureFailed
     }
 }
+
+// What premium unlocks, in the order the paywall lists it. "Remove ads" only in an app that shows ads.
+internal fun PaywallTexts.benefits(): List<String> = listOf(
+    // cmpose:ads
+    benefitRemoveAds,
+    // /cmpose:ads
+    benefitOne,
+    benefitTwo
+)
 
 internal fun PaywallTexts.periodLabel(period: PackagePeriod): String = when (period) {
     PackagePeriod.WEEKLY -> periodWeekly

@@ -1,5 +1,6 @@
 package com.kturker.multiplatform.feature.account.presentation
 
+import com.kturker.multiplatform.core.auth.AccountDeletionInProgress
 import com.kturker.multiplatform.core.domain.DataError
 import com.kturker.multiplatform.core.domain.RestResult
 import com.kturker.multiplatform.feature.account.presentation.ui.login.LoginViewModel
@@ -41,7 +42,15 @@ class SessionEndedNoticeTest {
     }
 
     private fun settings() =
-        SettingsViewModel(repository, auth, tokens, RecordingNavigationManager(), FakePendingDisplayName(), FakeAppInfo())
+        SettingsViewModel(
+            repository,
+            auth,
+            tokens,
+            RecordingNavigationManager(),
+            FakePendingDisplayName(),
+            FakeAppInfo(),
+            AccountDeletionInProgress()
+        )
 
     @Test
     fun aSignOutOnUnauthorizedShowsTheNoticeOnce() = runTest {

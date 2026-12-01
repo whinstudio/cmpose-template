@@ -133,6 +133,12 @@ data class ErrorBody(val error: ErrorDetail)
 object ErrorCodes {
     const val NOT_FOUND = "NOT_FOUND"
     const val UNAUTHORIZED = "UNAUTHORIZED"
+
+    /**
+     * HTTP 401: the token is from a sign-in before this account was deleted. The client does not retry it with a
+     * refreshed token (the same sign-in) and ends the session like any other 401: the user signs in again.
+     */
+    const val ACCOUNT_DELETED = "ACCOUNT_DELETED"
     const val BAD_REQUEST = "BAD_REQUEST"
     const val RATE_LIMITED = "RATE_LIMITED"
 

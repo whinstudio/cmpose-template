@@ -7,10 +7,10 @@ import kotlinx.coroutines.flow.flowOf
 
 /**
  * A dialog the app shows at launch on its own (core/insights: the analytics consent prompt). What opens at launch
- * too (the first-launch paywall, feature/monetization) waits while one is [pending], so the two never cover each
- * other. A module adds one with `@Single(binds = [LaunchPrompt::class])` and Koin collects them all (getAll): an app
- * without such a module has none, and nothing waits. A prompt itself waits while a [BlockingScreen] is showing (the
- * "Update required" screen) and stays pending meanwhile.
+ * too (the first-launch paywall, feature/monetization; core/update's "Update available" dialog) waits while one is
+ * [pending], so the two never cover each other. A module adds one with `@Single(binds = [LaunchPrompt::class])` and
+ * Koin collects them all (getAll): an app without such a module has none, and nothing waits. A prompt itself waits
+ * while a [BlockingScreen] is showing (the "Update required" screen) and stays pending meanwhile.
  */
 interface LaunchPrompt {
     /** True while the prompt is due: neither answered nor dismissed in this run. */

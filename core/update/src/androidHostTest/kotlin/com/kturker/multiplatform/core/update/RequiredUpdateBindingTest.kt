@@ -16,8 +16,11 @@ class RequiredUpdateBindingTest {
 
     private val app = koinApplication { modules(UpdateModule().module) }
 
+    // Koin builds the state with its real dispatcher: answering its check stops the 4 s grace timer it started, so
+    // nothing is left running on the coroutines' default executor after the test
     @AfterTest
     fun tearDown() {
+        app.koin.get<RequiredUpdateState>().reportCheck(null)
         app.close()
     }
 

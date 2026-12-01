@@ -19,6 +19,7 @@ import com.kturker.multiplatform.core.about.openUriSafely
 import com.kturker.multiplatform.core.designsystem.language.LocalStringResources
 import com.kturker.multiplatform.core.image.ImageLoaderSetup
 // cmpose:insights
+import com.kturker.multiplatform.core.insights.ScreenViewEffect
 import com.kturker.multiplatform.core.insights.consent.ui.InsightsConsentDialog
 import com.kturker.multiplatform.core.insights.consent.ui.InsightsConsentTexts
 import com.kturker.multiplatform.core.insights.consent.ui.LocalInsightsConsentTexts
@@ -152,6 +153,11 @@ fun MainScreen(
         navigationManager = navigationManager,
         navController = navController
     )
+    // cmpose:insights
+
+    // Analytics' screen_view for each screen opened, once the user allows analytics (core/insights)
+    ScreenViewEffect(navController)
+    // /cmpose:insights
 
     // Passes ReviewPrompter's requests (a positive moment, "Rate the app") to the platform
     ReviewRequestEffect()
@@ -197,7 +203,9 @@ private fun StringResourcesUiModel.paywallTexts() = PaywallTexts(
     notNow = paywallNotNow,
     retry = retry,
     headline = paywallHeadline,
+    // cmpose:ads
     benefitRemoveAds = paywallBenefitRemoveAds,
+    // /cmpose:ads
     benefitOne = paywallBenefitOne,
     benefitTwo = paywallBenefitTwo,
     continueLabel = paywallContinue,

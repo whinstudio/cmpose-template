@@ -1,4 +1,8 @@
 import convention.registerLegalUrlsCheck
+// cmpose:purchases
+import convention.RevenueCatPlatform
+import convention.registerRevenueCatKeysCheck
+// /cmpose:purchases
 
 plugins {
     alias(libs.plugins.kmp.library.plugin)
@@ -85,8 +89,15 @@ kotlin {
 // An Xcode archive (ACTION=install) stops while a legal URL in core/about's LegalUrls.kt is empty; an Xcode
 // build (ACTION=build) does not check
 val checkLegalUrls = registerLegalUrlsCheck()
+// cmpose:purchases
+// ...and while RevenueCat's iOS key is still a Test Store key (core/purchases' PurchasesKeys.ios.kt)
+val checkRevenueCatKeys = registerRevenueCatKeysCheck(RevenueCatPlatform.IOS)
+// /cmpose:purchases
 if (providers.environmentVariable("ACTION").orNull == "install") {
     tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(checkLegalUrls) }
+    // cmpose:purchases
+    tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(checkRevenueCatKeys) }
+    // /cmpose:purchases
 }
 
 // Open source licences (core/about's licences screen): generated from this module's dependencies, which

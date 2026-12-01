@@ -42,7 +42,10 @@ interface AuthService : TokenSource {
     /** True once after a [SignOutReason.SESSION_ENDED] sign-out; the sign-in screen asks when it opens. */
     fun takeSessionEndedNotice(): Boolean
 
-    /** Deletes the Firebase user; [AuthResult.NeedsRecentLogin] when Firebase wants a fresh sign-in first. */
+    /**
+     * Deletes the Firebase user; [AuthResult.NeedsRecentLogin] when Firebase wants a fresh sign-in first. Without a
+     * signed-in user it deletes nothing and answers a failure.
+     */
     suspend fun deleteUser(): AuthResult
 
     /** Proves the session is recent enough to delete the account, without deleting anything. */

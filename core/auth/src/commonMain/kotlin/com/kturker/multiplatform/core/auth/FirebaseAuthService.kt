@@ -83,8 +83,10 @@ internal class FirebaseAuthService(
 
     override fun takeSessionEndedNotice(): Boolean = notice.take()
 
+    // Without a current user nothing was deleted (a sign-out came in between): a failure, never a deletion that did
+    // not happen
     override suspend fun deleteUser(): AuthResult {
-        val user = auth.currentUser ?: return AuthResult.Success
+        val user = auth.currentUser ?: return AuthResult.Failure(AuthFailure.UNKNOWN)
         return firebaseCall(::deleteUserResultOf) { user.delete() }
     }
 

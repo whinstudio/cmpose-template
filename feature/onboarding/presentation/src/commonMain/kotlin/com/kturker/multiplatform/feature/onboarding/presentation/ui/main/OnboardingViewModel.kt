@@ -2,7 +2,6 @@ package com.kturker.multiplatform.feature.onboarding.presentation.ui.main
 
 import androidx.lifecycle.viewModelScope
 import com.kturker.multiplatform.core.domain.ConnectivityMonitor
-import com.kturker.multiplatform.core.domain.DataError
 import com.kturker.multiplatform.core.domain.onError
 import com.kturker.multiplatform.core.domain.onLoading
 import com.kturker.multiplatform.core.domain.onSuccess
@@ -52,9 +51,7 @@ internal class OnboardingViewModel(
             .onEach { favorites -> _uiState.update { it.copy(favorites = favorites, favoritesLoaded = true) } }
             .launchIn(viewModelScope)
         // Back online after a connection error: load again (an HTTP or parsing error is not retried)
-        connectivityMonitor.reconnections()
-            .onEach { if (_uiState.value.error == DataError.Network) onRetry() }
-            .launchIn(viewModelScope)
+        retryOnReconnect(connectivityMonitor, error = { _uiState.value.error }, retry = ::onRetry)
     }
 
     override fun searchUser() {

@@ -2,6 +2,7 @@ package com.kturker.multiplatform.feature.account.presentation.ui.settings
 
 import androidx.lifecycle.viewModelScope
 import com.kturker.multiplatform.core.about.AppInfo
+import com.kturker.multiplatform.core.auth.AccountDeletionInProgress
 import com.kturker.multiplatform.core.auth.AuthResult
 import com.kturker.multiplatform.core.auth.AuthService
 import com.kturker.multiplatform.core.auth.AuthState
@@ -47,7 +48,8 @@ internal class SettingsViewModel(
     @Provided private val tokens: SessionTokens,
     @Provided private val navigationManager: NavigationManager,
     private val pendingName: PendingDisplayName,
-    @Provided appInfo: AppInfo
+    @Provided appInfo: AppInfo,
+    @Provided private val deletion: AccountDeletionInProgress
 ) : CoreViewModel(),
     SettingsActions {
 
@@ -56,7 +58,18 @@ internal class SettingsViewModel(
 
     // The account the deletion was confirmed for; a sign-in with another one stops it
     private var deletingUid: String? = null
+
+    // The account whose server data DELETE /me has removed while its Firebase user is still there (Firebase wanted a
+    // fresh sign-in): the next round deletes only the Firebase user. A token from a sign-in after the deletion is a
+    // new account to the server, so DELETE /me (or any authenticated call) must not follow the re-authentication.
+    private var serverDeletedUid: String? = null
     private var sharedSpacesLoad: Job? = null
+
+    // A deletion round (DELETE /me and the Firebase delete) is running; leaving the screen does not stop it
+    private var deletionRunning = false
+
+    // The screen was left: the round still running clears the deletion flag when it ends
+    private var screenLeft = false
 
     init {
         viewModelScope.launch {
@@ -82,6 +95,20 @@ internal class SettingsViewModel(
         auth.signOutAndForget(tokens, reason)
 
     override fun requestDelete() {
+        // The server data is gone already, only the Firebase user is left: no GET /spaces, whose old token would get
+        // ACCOUNT_DELETED, and nothing left to count
+        if (serverDeletedForCurrentUser()) {
+            sharedSpacesLoad?.cancel()
+            return _state.update {
+                it.copy(
+                    confirmingDelete = true,
+                    sharedSpacesToDelete = null,
+                    joinedSpaces = null,
+                    loadingSharedSpaces = false,
+                    error = null
+                )
+            }
+        }
         _state.update {
             it.copy(
                 confirmingDelete = true,
@@ -107,6 +134,9 @@ internal class SettingsViewModel(
     }
 
     override fun dismissDelete() = _state.update { it.copy(confirmingDelete = false) }
+
+    private fun serverDeletedForCurrentUser(): Boolean =
+        serverDeletedUid != null && serverDeletedUid == auth.currentUid()
 
     override fun confirmDelete() {
         if (_state.value.busy || _state.value.loadingSharedSpaces) return
@@ -157,6 +187,7 @@ internal class SettingsViewModel(
             deleteAccount()
         } else {
             // Signed in as someone else: that account was not the one confirmed for deletion
+            deletion.finish()
             _state.update { it.copy(needsReauth = false, busy = false) }
         }
     }
@@ -167,26 +198,64 @@ internal class SettingsViewModel(
 
         // Once DELETE /me is sent the server data may be gone: the Firebase user must follow it even if the
         // screen is left (the ViewModel's scope cancelled) before the answer arrives
-        withContext(NonCancellable) { deleteServerThenFirebaseUser() }
+        // While it runs, and as long as the server data is gone but the Firebase user is not (a fresh sign-in is
+        // asked for, or the Firebase delete failed and can be retried), a 401 ACCOUNT_DELETED on another call does not
+        // sign the user out (AccountDeletionInProgress): a sign-out would leave the Firebase user behind
+        withContext(NonCancellable) {
+            deletion.start(deletingUid)
+            deletionRunning = true
+            var firebaseDeleted = false
+            try {
+                val serverDeleted = serverDeletedUid != null && serverDeletedUid == deletingUid
+                if (!serverDeleted && !deleteServerAccount()) return@withContext
+                firebaseDeleted = deleteFirebaseUser() == AuthResult.Success
+            } finally {
+                deletionRunning = false
+                if (firebaseDeleted || screenLeft || !serverDeletedForCurrentUser()) deletion.finish()
+            }
+        }
     }
 
-    private suspend fun deleteServerThenFirebaseUser() {
+    override fun onCleared() {
+        onScreenLeft()
+        super.onCleared()
+    }
+
+    // Leaving the screen ends the deletion (the flag goes; the server data stays deleted). A running round finishes
+    // first and clears it then.
+    internal fun onScreenLeft() {
+        screenLeft = true
+        if (!deletionRunning) deletion.finish()
+    }
+
+    // True once the server data is gone; false (with the screen updated) when DELETE /me failed
+    private suspend fun deleteServerAccount(): Boolean {
         val server = repository.deleteServerAccount()
         if (server is RestResult.Error) {
             // A 401 ends the session (the sign-in screen explains it); a 426 is covered by the forced-update screen
             if (server.error.isUnauthorized) signOutAndForget(SignOutReason.SESSION_ENDED)
             val silent = server.error.isUnauthorized || server.error.isUpgradeRequired
             val error = if (silent) null else server.error.toUiError()
-            return _state.update { it.copy(busy = false, error = error) }
+            _state.update { it.copy(busy = false, error = error) }
+            return false
         }
+        serverDeletedUid = deletingUid
+        return true
+    }
 
+    // Nothing between DELETE /me and here calls the backend: only Apple's revocation and Firebase
+    private suspend fun deleteFirebaseUser(): AuthResult {
         auth.revokeAppleToken()
         val firebase = auth.deleteUser()
-        if (firebase != AuthResult.Success) return stopWith(firebase)
+        if (firebase != AuthResult.Success) {
+            stopWith(firebase)
+            return firebase
+        }
         deletingUid?.let { pendingName.clear(it) }
         // Firebase has signed the user out already; signOut makes it explicit for every listener
         signOutAndForget(SignOutReason.USER)
         _state.update { it.copy(busy = false) }
+        return firebase
     }
 
     private fun stopWith(result: AuthResult) = _state.update {

@@ -177,6 +177,7 @@ class ApiModelsTest {
         val codes = mapOf(
             ErrorCodes.NOT_FOUND to "NOT_FOUND",
             ErrorCodes.UNAUTHORIZED to "UNAUTHORIZED",
+            ErrorCodes.ACCOUNT_DELETED to "ACCOUNT_DELETED",
             ErrorCodes.BAD_REQUEST to "BAD_REQUEST",
             ErrorCodes.RATE_LIMITED to "RATE_LIMITED",
             ErrorCodes.CLIENT_UPGRADE_REQUIRED to "CLIENT_UPGRADE_REQUIRED",

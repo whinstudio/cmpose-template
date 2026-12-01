@@ -24,7 +24,8 @@ class UpdateChecker(
     private val appVersion: () -> AppVersion = ::currentAppVersion
 ) {
 
-    // Null when no check is due today (see isCheckDue)
+    // Null when no check is due today (see isCheckDue) or a source gave no usable answer and the minimum version
+    // does not require an update: the decision is unknown then, not None, so what this run decided before stays
     suspend fun check(
         nowEpochMillis: Long = Clock.System.now().toEpochMilliseconds()
     ): UpdateDecision? {
@@ -42,15 +43,18 @@ class UpdateChecker(
             storeRelease = storeRelease.getOrNull(),
             platform = currentUpdatePlatform
         )
+        val answered = minVersions.isSuccess && storeRelease.isSuccess
         // An offline launch is not a check: the next launch asks again instead of waiting a day
-        if (minVersions.isSuccess && storeRelease.isSuccess) {
+        if (answered) {
             store.putLong(key = KEY_LAST_CHECK, value = nowEpochMillis)
             store.putBoolean(key = KEY_LAST_REQUIRED, value = decision is UpdateDecision.Required)
         } else {
             log.w { "Update check got no answer, checks again next launch" }
         }
-        log.i { "Update decision: ${decision.logName()}" }
-        return decision
+        // Required needs only the minimum version; anything else may be wrong while a source is missing
+        val known = if (answered || decision is UpdateDecision.Required) decision else null
+        log.i { "Update decision: ${known?.logName() ?: "unknown"}" }
+        return known
     }
 
     // Where "Update" leads when the server asks for a newer version (ForcedUpdateSignal): the App Store page on

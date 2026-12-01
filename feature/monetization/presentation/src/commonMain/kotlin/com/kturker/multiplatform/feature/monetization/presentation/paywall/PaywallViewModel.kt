@@ -6,6 +6,7 @@ import com.kturker.multiplatform.core.domain.BuildEnvironment
 import com.kturker.multiplatform.core.navigation.NavigationCommand
 import com.kturker.multiplatform.core.navigation.NavigationManager
 import com.kturker.multiplatform.core.presentation.CoreViewModel
+import com.kturker.multiplatform.core.purchases.PackagePeriod
 import com.kturker.multiplatform.core.purchases.PurchaseResult
 import com.kturker.multiplatform.core.purchases.PurchasesManager
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,7 +24,9 @@ internal class PaywallViewModel(
     @Provided environment: BuildEnvironment,
     @Provided private val navigationManager: NavigationManager,
     @Provided private val purchasesManager: PurchasesManager,
-    @Provided appInfo: AppInfo
+    @Provided appInfo: AppInfo,
+    // The kinds of plan offered: PAYWALL_PERIODS (PaywallPlans.kt). Koin leaves it at the default; tests pass a set.
+    private val periods: Set<PackagePeriod> = PAYWALL_PERIODS
 ) : CoreViewModel(),
     PaywallActions {
 
@@ -63,9 +66,10 @@ internal class PaywallViewModel(
         if (!purchasesManager.isAvailable) return
         _uiState.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            val offer = offeredPackages(purchasesManager.offer(), PAYWALL_PERIODS)
+            // Null also when none of the offering's packages has a period the app sells
+            val offer = offeredPackages(purchasesManager.offer(), periods)
             _uiState.update { state ->
-                if (offer == null || offer.packages.isEmpty()) {
+                if (offer == null) {
                     state.copy(
                         loading = false,
                         offer = null,

@@ -15,8 +15,9 @@ class PurchasesKeysTest {
     }
 
     @Test
-    fun theShippedKeyIsATestStoreKey() {
-        assertTrue(PurchasesKeys.isTestStoreKey(revenueCatApiKey))
+    fun testStoreKeysAreRecognised() {
+        // Not the shipped key: a project that has set its real store keys must keep this test green
+        assertTrue(PurchasesKeys.isTestStoreKey("test_abc"))
     }
 
     @Test
@@ -33,7 +34,7 @@ class PurchasesKeysTest {
 
     @Test
     fun releaseBuildsSkipATestStoreKey() {
-        assertFalse(PurchasesKeys.canConfigure(apiKey = revenueCatApiKey, isDebug = false))
+        assertFalse(PurchasesKeys.canConfigure(apiKey = "test_abc", isDebug = false))
         assertTrue(PurchasesKeys.canConfigure(apiKey = "appl_abc", isDebug = false))
     }
 

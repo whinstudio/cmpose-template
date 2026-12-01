@@ -6,6 +6,13 @@
         <true/>
         <key>ITSAppUsesNonExemptEncryption</key>
         <false/>
+        <!-- The launch screen: the palette's background (Assets.xcassets/LaunchBackground, light and dark), the
+             same colours as Android's window_background, so the first frame does not flash another colour -->
+        <key>UILaunchScreen</key>
+        <dict>
+            <key>UIColorName</key>
+            <string>LaunchBackground</string>
+        </dict>
         <key>UIApplicationSceneManifest</key>
         <dict>
             <key>UIApplicationSupportsMultipleScenes</key>
@@ -47,6 +54,9 @@
         <!-- cmpose:insights -->
         <!-- Firebase Analytics stays off until the user agrees; InsightsConsentController turns it on then -->
         <key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>
+        <false/>
+        <!-- Screens are reported by ScreenViewEffect; Firebase's own report would only name the one view controller -->
+        <key>FirebaseAutomaticScreenReportingEnabled</key>
         <false/>
         <!-- /cmpose:insights -->
         <key>GADApplicationIdentifier</key>

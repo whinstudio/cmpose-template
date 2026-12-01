@@ -14,6 +14,7 @@ import androidx.navigation.compose.rememberNavController
 import com.kturker.multiplatform.core.about.openUriSafely
 import com.kturker.multiplatform.core.image.ImageLoaderSetup
 // cmpose:insights
+import com.kturker.multiplatform.core.insights.ScreenViewEffect
 import com.kturker.multiplatform.core.insights.consent.ui.InsightsConsentDialog
 // /cmpose:insights
 import com.kturker.multiplatform.core.navigation.FeatureEntry
@@ -108,6 +109,11 @@ fun MainScreen(navigationManager: NavigationManager = koinInject()) {
         navigationManager = navigationManager,
         navController = navController
     )
+    // cmpose:insights
+
+    // Analytics' screen_view for each screen opened, once the user allows analytics (core/insights)
+    ScreenViewEffect(navController)
+    // /cmpose:insights
 
     // Passes ReviewPrompter's requests (a positive moment, "Rate the app") to the platform
     ReviewRequestEffect()

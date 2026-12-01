@@ -2,6 +2,7 @@ package com.kturker.multiplatform.core.network
 
 import co.touchlab.kermit.Logger
 import io.ktor.client.HttpClient
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.api.createClientPlugin
@@ -26,6 +27,9 @@ const val CLIENT_VERSION_HEADER = "X-Client-Version"
 
 private const val TIME_OUT = 45_000L
 
+// The backend's 401 code for a token from before the account was deleted (core:api ErrorCodes.ACCOUNT_DELETED)
+private const val ACCOUNT_DELETED = "ACCOUNT_DELETED"
+
 // The server's format: three numbers without leading zeros. It answers 400 to any other value, while a request
 // without the header passes, so a version outside this form is not sent at all.
 private val VERSION_FORMAT = Regex("""^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$""")
@@ -36,8 +40,10 @@ private val log = Logger.withTag("Network")
  * Builds the backend client: base URL, JSON, timeouts, logging, the signed-in user's bearer token and the app's
  * version ([clientVersion], sent as [CLIENT_VERSION_HEADER] only when it is `MAJOR.MINOR.PATCH`; otherwise a warning
  * is logged once and no header goes out). The backend's 426 calls [onUpgradeRequired] (the forced-update screen) and
- * still fails the request. In debug builds a [localServerStatus] tracks whether the backend answers. Provided under
- * [BACKEND_CLIENT] (core:auth), so it never replaces the app's unnamed HttpClient.
+ * still fails the request. Its 401 `ACCOUNT_DELETED` (a token from before the account's deletion) calls
+ * [onAccountDeleted], which ends the session, whichever call got it, and still fails the request. In debug builds a
+ * [localServerStatus] tracks whether the backend answers. Provided under [BACKEND_CLIENT] (core:auth), so it never
+ * replaces the app's unnamed HttpClient.
  */
 fun buildBackendClient(
     engine: HttpClientEngine,
@@ -46,7 +52,8 @@ fun buildBackendClient(
     isDebug: Boolean,
     clientVersion: String,
     onUpgradeRequired: () -> Unit,
-    localServerStatus: LocalServerStatus? = null
+    localServerStatus: LocalServerStatus? = null,
+    onAccountDeleted: () -> Unit = {}
 ): HttpClient {
     val api = Url(baseUrl)
     val versionHeader = clientVersion.takeIf { VERSION_FORMAT.matches(it) }
@@ -81,10 +88,14 @@ fun buildBackendClient(
         }
 
         // Every backend request carries the ID token; a 401 refreshes it once and retries, a second 401 surfaces.
-        // Another host's 401 is a plain error: Auth would otherwise retry it with the token attached.
+        // Another host's 401 is a plain error: Auth would otherwise retry it with the token attached. A 401
+        // ACCOUNT_DELETED surfaces at once: the token predates the account's deletion, and a refreshed one does too
+        // (same sign-in), so the screens end the session like any 401 (sign out, sign in again).
         install(Auth) {
             reAuthorizeOnResponse { response ->
-                response.status == HttpStatusCode.Unauthorized && response.request.url.isApi()
+                response.status == HttpStatusCode.Unauthorized &&
+                    response.request.url.isApi() &&
+                    response.apiErrorCode() != ACCOUNT_DELETED
             }
             bearer {
                 loadTokens { tokens.token(forceRefresh = false)?.let { BearerTokens(it, null) } }
@@ -111,11 +122,31 @@ fun buildBackendClient(
             }
         )
 
+        installAccountDeletedHook(isApi = { it.isApi() }, onAccountDeleted = onAccountDeleted)
+
         installRequestLogging(isDebug = isDebug)
 
         // Debug builds only, like the request log: the monitor records each call (Authorization header masked)
         if (isDebug) installNetworkMonitor()
     }
+}
+
+// The backend's 401 ACCOUNT_DELETED ends the session in one place, so a call no screen shows (the launch's spaces
+// refresh, a background sync) signs the user out too. Auth does not retry it (buildBackendClient).
+private fun HttpClientConfig<*>.installAccountDeletedHook(
+    isApi: (Url) -> Boolean,
+    onAccountDeleted: () -> Unit
+) {
+    install(
+        createClientPlugin("AccountDeleted") {
+            onResponse { response ->
+                val deleted = response.status == HttpStatusCode.Unauthorized &&
+                    isApi(response.request.url) &&
+                    response.apiErrorCode() == ACCOUNT_DELETED
+                if (deleted) onAccountDeleted()
+            }
+        }
+    )
 }
 
 /** Drops the cached bearer token; call on sign-out and account deletion. */

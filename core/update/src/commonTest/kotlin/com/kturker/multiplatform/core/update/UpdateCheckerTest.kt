@@ -18,23 +18,28 @@ private val oldVersion = AppVersion(name = "1.0.0", code = "1")
 class UpdateCheckerTest {
 
     private val store = FakeUpdateCheckStore()
+    private var minVersionFetches = 0
 
     private fun checker(
         minVersions: Result<MinVersions?> = Result.success(null),
         storeRelease: Result<StoreRelease?> = Result.success(null)
     ) = UpdateChecker(
         store = store,
-        minVersionsSource = { minVersions },
+        minVersionsSource = {
+            minVersionFetches++
+            minVersions
+        },
         storeReleaseSource = { storeRelease },
         appVersion = { oldVersion }
     )
 
-    // Offline: the next launch checks again instead of waiting a day
+    // Offline: the next launch checks again instead of waiting a day, and the answer is unknown (null), not None,
+    // so a Required decided earlier in the run stays
     @Test
     fun aFailedMinVersionFetchDoesNotStoreTheCheckTime() = runTest {
         val decision = checker(minVersions = offline).check(nowEpochMillis = NOW)
 
-        assertEquals(UpdateDecision.None, decision)
+        assertNull(decision)
         assertNull(store.longs[LAST_CHECK])
         assertNull(store.booleans[LAST_REQUIRED])
     }
@@ -44,7 +49,17 @@ class UpdateCheckerTest {
         val offlineChecker = checker(minVersions = offline)
         offlineChecker.check(nowEpochMillis = NOW)
 
-        assertEquals(UpdateDecision.None, offlineChecker.check(nowEpochMillis = NOW + ONE_HOUR))
+        assertNull(offlineChecker.check(nowEpochMillis = NOW + ONE_HOUR))
+        assertEquals(2, minVersionFetches)
+    }
+
+    // Both sources answered and nothing is newer: None, a real answer
+    @Test
+    fun anOnlineCheckWithNothingNewAnswersNone() = runTest {
+        val decision = checker(minVersions = Result.success(MinVersions(android = 1, ios = "1.0.0")))
+            .check(nowEpochMillis = NOW)
+
+        assertEquals(UpdateDecision.None, decision)
     }
 
     // An empty MIN_VERSION_URL is not a failure: there is nothing to ask
@@ -77,13 +92,14 @@ class UpdateCheckerTest {
     // The store lookup only runs on iOS; its fetcher answers success(null) elsewhere
     @Test
     fun onIosAFailedStoreLookupDoesNotStoreTheCheckTime() = runTest {
-        checker(storeRelease = offline).check(nowEpochMillis = NOW)
+        val decision = checker(storeRelease = offline).check(nowEpochMillis = NOW)
 
+        assertNull(decision)
         assertNull(store.longs[LAST_CHECK])
         assertNull(store.booleans[LAST_REQUIRED])
     }
 
-    // What answered still decides: the minimum version applies even when the store lookup failed
+    // What answered still decides: the minimum version requires an update even when the store lookup failed
     @Test
     fun theDecisionIsStillReturnedWhenOneSourceFails() = runTest {
         val decision = checker(

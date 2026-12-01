@@ -35,7 +35,9 @@ data class StringResourcesUiModel(
     val retry: String,
     val paywallNotNow: String,
     val paywallHeadline: String,
+    // cmpose:ads
     val paywallBenefitRemoveAds: String,
+    // /cmpose:ads
     val paywallBenefitOne: String,
     val paywallBenefitTwo: String,
     val paywallContinue: String,

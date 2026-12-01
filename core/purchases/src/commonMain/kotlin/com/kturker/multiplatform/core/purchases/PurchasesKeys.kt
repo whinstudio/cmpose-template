@@ -6,7 +6,10 @@ package com.kturker.multiplatform.core.purchases
 // SDK closes a release app configured with one. purchases-kmp builds purchases-ios with that check
 // bypassed, but the template disables purchases on iOS too, for the same behavior on both platforms and
 // in case a future SDK enforces it. Before you ship, put your own keys in: goog_... in androidMain,
-// appl_... in iosMain. See README "Monetization".
+// appl_... in iosMain. Each store build stops while its own platform's key is a Test Store key: bundleRelease
+// checks androidMain (checkRevenueCatKeysAndroid), an Xcode archive iosMain (checkRevenueCatKeysIos). To override,
+// pass -Pcmpose.allowTestStoreKey=true or set CMPOSE_ALLOW_TEST_STORE_KEY=true in the environment. See README
+// "Monetization".
 internal expect val revenueCatApiKey: String
 
 object PurchasesKeys {

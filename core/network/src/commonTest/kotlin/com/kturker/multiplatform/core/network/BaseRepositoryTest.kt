@@ -15,6 +15,7 @@ import io.ktor.client.request.get
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlinx.serialization.SerializationException
@@ -131,6 +132,81 @@ class BaseRepositoryTest {
         }
 
         writer.assertCount(0)
+    }
+
+    // 429 Too Many Requests with a short Retry-After: one more call after the wait, and its answer counts
+    @Test
+    fun aShortRateLimitIsRetriedOnceAfterItsWait() = runTest {
+        val statuses = mutableListOf(HttpStatusCode.TooManyRequests, HttpStatusCode.OK)
+        var calls = 0
+        val client = scriptedClient(retryAfter = "2") { calls++; statuses.removeFirst() }
+
+        val result = repository.request<String> { client.get("users/octocat") }
+
+        assertEquals("ok", (result as RestResult.Success).result)
+        assertEquals(2, calls)
+        assertEquals(2_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun aRateLimitThatPersistsIsAnErrorWithItsWait() = runTest {
+        var calls = 0
+        val client = scriptedClient(retryAfter = "1") { calls++; HttpStatusCode.TooManyRequests }
+
+        val result = repository.request<String> { client.get("users/octocat") }
+
+        assertEquals(RestResult.Error(DataError.Http(code = 429, retryAfterSeconds = 1)), result)
+        assertEquals(2, calls)
+    }
+
+    // A long wait goes to the screen at once: it can say when to try again
+    @Test
+    fun aLongRateLimitIsNotWaitedFor() = runTest {
+        var calls = 0
+        val client = scriptedClient(retryAfter = "60") { calls++; HttpStatusCode.TooManyRequests }
+
+        val result = repository.request<String> { client.get("users/octocat") }
+
+        assertEquals(RestResult.Error(DataError.Http(code = 429, retryAfterSeconds = 60)), result)
+        assertEquals(1, calls)
+        assertEquals(0L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun aRateLimitWithoutRetryAfterIsNotRetried() = runTest {
+        var calls = 0
+        val client = scriptedClient(retryAfter = null) { calls++; HttpStatusCode.TooManyRequests }
+
+        val result = repository.request<String> { client.get("users/octocat") }
+
+        assertEquals(RestResult.Error(DataError.Http(code = 429)), result)
+        assertEquals(1, calls)
+    }
+
+    // Only 429 is retried; another status keeps its Retry-After for the screen
+    @Test
+    fun anotherStatusWithRetryAfterIsNotRetried() = runTest {
+        var calls = 0
+        val client = scriptedClient(retryAfter = "1") { calls++; HttpStatusCode.ServiceUnavailable }
+
+        val result = repository.request<String> { client.get("users/octocat") }
+
+        assertEquals(RestResult.Error(DataError.Http(code = 503, retryAfterSeconds = 1)), result)
+        assertEquals(1, calls)
+    }
+
+    // Each request answers with the status [next] gives, with Retry-After on the failures
+    private fun scriptedClient(retryAfter: String?, next: () -> HttpStatusCode) = HttpClient(
+        MockEngine {
+            val status = next()
+            if (status.isSuccess() || retryAfter == null) {
+                respond(if (status.isSuccess()) "ok" else "", status)
+            } else {
+                respond("", status, headersOf(HttpHeaders.RetryAfter, retryAfter))
+            }
+        }
+    ) {
+        expectSuccess = true
     }
 
     // expectSuccess, like the app's clients: a status outside 2xx throws a ResponseException

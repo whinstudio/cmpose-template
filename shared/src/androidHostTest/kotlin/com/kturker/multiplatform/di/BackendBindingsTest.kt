@@ -6,6 +6,9 @@ import com.kturker.multiplatform.core.about.AppInfo
 import com.kturker.multiplatform.core.about.AppVersion
 import com.kturker.multiplatform.core.about.LegalLink
 import com.kturker.multiplatform.core.auth.AuthService
+import com.kturker.multiplatform.core.auth.FirebaseAvailability
+import com.kturker.multiplatform.core.auth.SocialSignIn
+import com.kturker.multiplatform.core.auth.SocialToken
 import com.kturker.multiplatform.core.domain.BuildEnvironment
 import com.kturker.multiplatform.core.network.BACKEND_CLIENT
 import com.kturker.multiplatform.core.network.LocalServerStatus
@@ -56,9 +59,10 @@ class BackendBindingsTest {
         assertEquals(Kind.Singleton, statuses.single().kind)
     }
 
-    // Resolved, not only declared: its engine, the build type, the app's version and the token source all come from
-    // the graph. The token source and the app info are stand-ins here: the real ones ask Android for a Context,
-    // which a host test has not.
+    // Resolved, not only declared: its engine, the build type, the app's version, the token source and the auth
+    // service (which ends the session on ACCOUNT_DELETED) all come from the graph. The token source, the app info,
+    // Firebase's availability and the social sign-in are stand-ins here: the real ones ask Android for a Context,
+    // which a host test has not; without Firebase the auth service is the Unavailable one.
     @Test
     fun theBackendClientResolvesFromTheAppModules() {
         val tokens = object : TokenSource {
@@ -68,6 +72,18 @@ class BackendBindingsTest {
             override val version = AppVersion(name = "1.0.0", code = "1")
             override val legalLinks = emptyList<LegalLink>()
         }
+        val notConfigured = object : FirebaseAvailability {
+            override val isConfigured = false
+        }
+        val noSocialSignIn = object : SocialSignIn {
+            override suspend fun google() = SocialToken.Cancelled
+
+            override suspend fun apple() = SocialToken.Cancelled
+
+            override suspend fun appleForCurrentUser() = SocialToken.Cancelled
+
+            override suspend fun revokeApple(token: String) = false
+        }
         val koin = koinApplication {
             allowOverride(true)
             modules(appModules())
@@ -76,6 +92,8 @@ class BackendBindingsTest {
                     single { BuildEnvironment(isDebug = false) }
                     single<TokenSource> { tokens }
                     single<AppInfo> { appInfo }
+                    single<FirebaseAvailability> { notConfigured }
+                    single<SocialSignIn> { noSocialSignIn }
                 }
             )
         }.koin

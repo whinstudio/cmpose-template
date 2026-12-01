@@ -1,6 +1,8 @@
 package com.kturker.multiplatform.core.auth.di
 
 import com.kturker.multiplatform.core.about.AppInfo
+import com.kturker.multiplatform.core.auth.AccountDeletedSignOut
+import com.kturker.multiplatform.core.auth.AccountDeletionInProgress
 import com.kturker.multiplatform.core.auth.AuthService
 import com.kturker.multiplatform.core.auth.BackendImageLoaderCustomizer
 import com.kturker.multiplatform.core.auth.FirebaseAuthService
@@ -60,6 +62,8 @@ class AuthModule {
     // backend's host only. The app's other HttpClient (core:network, unnamed) stays without them. A 426 from the
     // backend raises the forced-update screen (core:update's AppUpdateEffect). The version comes from core:about's
     // AppInfo, through the graph: a test can stand in for it (Android reads it from the app's Context).
+    // A 401 ACCOUNT_DELETED on any backend call signs the user out (AccountDeletedSignOut), with the sign-in screen's
+    // "session ended" notice, except while the app deletes the account itself (AccountDeletionInProgress).
     @Single
     @Named(BACKEND_CLIENT)
     fun provideBackendClient(
@@ -68,16 +72,25 @@ class AuthModule {
         @Provided signal: ForcedUpdateSignal,
         @Provided appInfo: AppInfo,
         tokens: TokenSource,
+        auth: AuthService,
+        deletion: AccountDeletionInProgress,
         localServerStatus: LocalServerStatus
-    ): HttpClient = buildBackendClient(
-        engine = engine,
-        baseUrl = BackendConfig.baseUrl(environment),
-        tokens = tokens,
-        isDebug = environment.isDebug,
-        clientVersion = appInfo.version.name,
-        onUpgradeRequired = signal::raise,
-        localServerStatus = localServerStatus
-    )
+    ): HttpClient {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val accountDeleted = AccountDeletedSignOut(auth, deletion, scope)
+        lateinit var client: HttpClient
+        client = buildBackendClient(
+            engine = engine,
+            baseUrl = BackendConfig.baseUrl(environment),
+            tokens = tokens,
+            isDebug = environment.isDebug,
+            clientVersion = appInfo.version.name,
+            onUpgradeRequired = signal::raise,
+            localServerStatus = localServerStatus,
+            onAccountDeleted = { accountDeleted.signOut { client.forgetToken() } }
+        )
+        return client
+    }
 
     // Whether the debug build's backend client reaches the local server; the shared LocalServerBanner shows it
     @Single

@@ -270,6 +270,18 @@ class SpacesViewModelTest {
         assertEquals(listOf("list", "signOut:${SignOutReason.SESSION_ENDED}", "forgetToken"), log)
     }
 
+    // 401 ACCOUNT_DELETED: the token is from before this account was deleted; the session ends like any 401
+    @Test
+    fun aDeletedAccountSignsOutLikeAnEndedSession() = runTest {
+        repository.listResult = RestResult.Error(DataError.Http(401, ErrorCodes.ACCOUNT_DELETED))
+
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(listOf("list", "signOut:${SignOutReason.SESSION_ENDED}", "forgetToken"), log)
+        assertNull(viewModel.state.value.error)
+    }
+
     // 429 RATE_LIMITED: the backend's limiter, not a broken request
     @Test
     fun rateLimitedSaysTryLater() = runTest {

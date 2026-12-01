@@ -37,11 +37,9 @@ private val PRIVACY = LegalLink(kind = LegalLinkKind.PrivacyPolicy, url = "https
 private val TERMS = LegalLink(kind = LegalLinkKind.Terms, url = "https://example.com/terms")
 private val OFFER = PaywallOffer(listOf(WEEKLY, MONTHLY, ANNUAL, LIFETIME))
 
-// What the paywall shows of OFFER: it holds a package of every main period, so this is never empty whatever
-// PAYWALL_PERIODS is set to (generators rewrite it) and the tests below never depend on its value.
-private val SHOWN = checkNotNull(offeredPackages(OFFER, PAYWALL_PERIODS))
-private val SELECTED_FIRST = checkNotNull(defaultSelection(SHOWN.packages))
-private val OTHER_SHOWN = SHOWN.packages.last().id
+private val EVERY_PERIOD = PackagePeriod.entries.toSet()
+private val ONE_TIME = setOf(PackagePeriod.LIFETIME)
+private val SUBSCRIPTION = setOf(PackagePeriod.WEEKLY, PackagePeriod.MONTHLY, PackagePeriod.ANNUAL)
 
 // viewModelScope runs on Dispatchers.Main, which the tests swap for an eager test dispatcher.
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -62,15 +60,18 @@ class PaywallViewModelTest {
         Dispatchers.resetMain()
     }
 
+    // Every period unless a test restricts it: the tests never depend on PAYWALL_PERIODS, which generators rewrite
     private fun createViewModel(
         purchasesManager: FakePurchasesManager,
         legalLinks: List<LegalLink> = emptyList(),
-        isDebug: Boolean = false
+        isDebug: Boolean = false,
+        periods: Set<PackagePeriod> = EVERY_PERIOD
     ) = PaywallViewModel(
         environment = BuildEnvironment(isDebug = isDebug),
         navigationManager = navigationManager,
         purchasesManager = purchasesManager,
-        appInfo = FakeAppInfo(legalLinks)
+        appInfo = FakeAppInfo(legalLinks),
+        periods = periods
     ).also { createdViewModels += it }
 
     @Test
@@ -78,9 +79,74 @@ class PaywallViewModelTest {
         val state = createViewModel(FakePurchasesManager(offerResult = OFFER)).uiState.value
 
         assertFalse(state.loading)
-        assertEquals(SHOWN, state.offer)
-        assertEquals(SELECTED_FIRST, state.selectedPackageId)
+        assertEquals(OFFER, state.offer)
+        assertEquals(ANNUAL.id, state.selectedPackageId)
         assertNull(state.error)
+    }
+
+    // Koin creates the ViewModel without periods: it sells PAYWALL_PERIODS. OFFER holds every main period, so
+    // something is shown whatever the set is.
+    @Test
+    fun withoutPeriodsThePaywallSellsPaywallPeriods() {
+        val viewModel = PaywallViewModel(
+            environment = BuildEnvironment(isDebug = false),
+            navigationManager = navigationManager,
+            purchasesManager = FakePurchasesManager(offerResult = OFFER),
+            appInfo = FakeAppInfo(emptyList())
+        ).also { createdViewModels += it }
+
+        assertEquals(offeredPackages(OFFER, PAYWALL_PERIODS), viewModel.uiState.value.offer)
+    }
+
+    @Test
+    fun aOneTimeAppShowsOnlyLifetimeAndBuysIt() {
+        val purchases = FakePurchasesManager(offerResult = OFFER)
+        val viewModel = createViewModel(purchases, periods = ONE_TIME)
+        val state = viewModel.uiState.value
+
+        assertEquals(listOf(LIFETIME), state.packages)
+        assertEquals(LIFETIME.id, state.selectedPackageId)
+        assertFalse(state.showsRenewalTerms)
+
+        viewModel.onPurchaseClick()
+
+        assertEquals(listOf(LIFETIME.id), purchases.purchasedIds)
+    }
+
+    @Test
+    fun aSubscriptionAppShowsNoLifetimeAndSelectsAnnual() {
+        val state = createViewModel(FakePurchasesManager(offerResult = OFFER), periods = SUBSCRIPTION).uiState.value
+
+        assertEquals(listOf(WEEKLY, MONTHLY, ANNUAL), state.packages)
+        assertEquals(ANNUAL.id, state.selectedPackageId)
+        assertTrue(state.showsRenewalTerms)
+    }
+
+    @Test
+    fun aSubscriptionAppBuysThePlanTheUserPicks() {
+        val purchases = FakePurchasesManager(offerResult = OFFER)
+        val viewModel = createViewModel(purchases, periods = SUBSCRIPTION)
+
+        viewModel.onPackageSelected(MONTHLY.id)
+        viewModel.onPurchaseClick()
+
+        assertEquals(listOf(MONTHLY.id), purchases.purchasedIds)
+        assertEquals(listOf<NavigationCommand>(NavigationCommand.NavigateUp), navigationManager.commands)
+    }
+
+    // A one-time app whose offering has only subscriptions: nothing it sells, so nothing to select or buy
+    @Test
+    fun anOfferingWithoutTheSoldPeriodsIsUnavailable() {
+        val purchases = FakePurchasesManager(offerResult = PaywallOffer(listOf(MONTHLY, ANNUAL)))
+        val viewModel = createViewModel(purchases, periods = ONE_TIME)
+
+        assertEquals(PaywallError.PlansUnavailable, viewModel.uiState.value.error)
+        assertNull(viewModel.uiState.value.offer)
+        assertNull(viewModel.uiState.value.selectedPackageId)
+
+        viewModel.onPurchaseClick()
+
+        assertEquals(emptyList<String>(), purchases.purchasedIds)
     }
 
     @Test
@@ -112,7 +178,7 @@ class PaywallViewModelTest {
         viewModel.onRetry()
 
         assertEquals(2, purchases.offerCalls)
-        assertEquals(SHOWN, viewModel.uiState.value.offer)
+        assertEquals(OFFER, viewModel.uiState.value.offer)
         assertNull(viewModel.uiState.value.error)
     }
 
@@ -129,11 +195,11 @@ class PaywallViewModelTest {
         val purchases = FakePurchasesManager(offerResult = OFFER)
         val viewModel = createViewModel(purchases)
 
-        viewModel.onPackageSelected(OTHER_SHOWN)
+        viewModel.onPackageSelected(MONTHLY.id)
         viewModel.onPurchaseClick()
         viewModel.onDismiss()
 
-        assertEquals(listOf(OTHER_SHOWN), purchases.purchasedIds)
+        assertEquals(listOf(MONTHLY.id), purchases.purchasedIds)
         assertEquals(listOf<NavigationCommand>(NavigationCommand.NavigateUp), navigationManager.commands)
     }
 
@@ -156,7 +222,7 @@ class PaywallViewModelTest {
         assertEquals(PaywallError.Purchase(PurchaseFailure.NETWORK), viewModel.uiState.value.error)
         assertEquals(emptyList<NavigationCommand>(), navigationManager.commands)
 
-        viewModel.onPackageSelected(OTHER_SHOWN)
+        viewModel.onPackageSelected(MONTHLY.id)
         assertNull(viewModel.uiState.value.error)
     }
 
@@ -169,12 +235,12 @@ class PaywallViewModelTest {
         viewModel.onPurchaseClick()
         viewModel.onPurchaseClick()
         viewModel.onRestoreClick()
-        viewModel.onPackageSelected(OTHER_SHOWN)
+        viewModel.onPackageSelected(MONTHLY.id)
 
         assertTrue(viewModel.uiState.value.inProgress)
-        assertEquals(listOf(SELECTED_FIRST), purchases.purchasedIds)
+        assertEquals(listOf(ANNUAL.id), purchases.purchasedIds)
         assertEquals(0, purchases.restoreCalls)
-        assertEquals(SELECTED_FIRST, viewModel.uiState.value.selectedPackageId)
+        assertEquals(ANNUAL.id, viewModel.uiState.value.selectedPackageId)
 
         pending.complete(Unit)
 

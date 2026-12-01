@@ -33,7 +33,9 @@ internal val resourceTR = StringResourcesUiModel(
     retry = "Tekrar dene",
     paywallNotNow = "Şimdi değil",
     paywallHeadline = "Premium'un kilidini açın",
+    // cmpose:ads
     paywallBenefitRemoveAds = "Reklamları kaldırın",
+    // /cmpose:ads
     paywallBenefitOne = "Premium özellik bir",
     paywallBenefitTwo = "Premium özellik iki",
     paywallContinue = "Devam et",

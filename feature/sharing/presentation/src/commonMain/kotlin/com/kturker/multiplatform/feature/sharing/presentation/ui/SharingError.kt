@@ -36,7 +36,8 @@ internal val DataError.apiCode: String? get() = (this as? DataError.Http)?.apiCo
 /**
  * The account rule for a failed backend call, shared by the sharing screens. A 401 that survived the token
  * refresh ends the session (signed out, cached token dropped; the sign-in screen explains) and shows nothing
- * here. A 404 means the space was deleted or the user was removed from it (the backend also answers 404, never
+ * here; so does a 401 `ACCOUNT_DELETED` (a token from before the account's deletion), which is never refreshed.
+ * A 404 means the space was deleted or the user was removed from it (the backend also answers 404, never
  * 403, to a role too low for the call): the selection is refreshed, so the app's screens fall back to the personal
  * space. A 426 shows nothing either: the forced-update screen covers the app. A 409 `QUOTA_EXCEEDED` is the call's own
  * limit, [quota] (which limit only the caller knows: a space, an invite link); otherwise it is [SharingError.UNKNOWN].

@@ -11,9 +11,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The launch screen (Theme.App.Starting in the manifest) hands over to Theme.App; before super.onCreate
+        installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 

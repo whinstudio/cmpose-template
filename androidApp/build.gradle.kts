@@ -1,4 +1,8 @@
 import convention.registerLegalUrlsCheck
+// cmpose:purchases
+import convention.RevenueCatPlatform
+import convention.registerRevenueCatKeysCheck
+// /cmpose:purchases
 
 plugins {
     alias(libs.plugins.multiplatform.application.plugin)
@@ -27,12 +31,18 @@ dependencies {
     implementation(projects.core.auth)
     // /cmpose:backend
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.koin.android)
 }
 
 // Store builds stop while a legal URL in core/about's LegalUrls.kt is empty; assembleRelease does not check
 val checkLegalUrls = registerLegalUrlsCheck()
 tasks.matching { it.name == "bundleRelease" }.configureEach { dependsOn(checkLegalUrls) }
+// cmpose:purchases
+// ...and while RevenueCat's Android key is still a Test Store key (core/purchases' PurchasesKeys.android.kt)
+val checkRevenueCatKeys = registerRevenueCatKeysCheck(RevenueCatPlatform.ANDROID)
+tasks.matching { it.name == "bundleRelease" }.configureEach { dependsOn(checkRevenueCatKeys) }
+// /cmpose:purchases
 
 // Network monitor: release builds get the no-op artifact, so the real monitor
 // (its manifest, call database and notifications) ships only in debug builds.

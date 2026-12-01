@@ -6,6 +6,8 @@ import com.kturker.multiplatform.core.about.legalLinks
 import com.kturker.multiplatform.core.api.ErrorCodes
 import com.kturker.multiplatform.core.api.Role
 import com.kturker.multiplatform.core.api.Space
+import com.kturker.multiplatform.core.auth.AccountDeletedSignOut
+import com.kturker.multiplatform.core.auth.AccountDeletionInProgress
 import com.kturker.multiplatform.core.auth.AuthFailure
 import com.kturker.multiplatform.core.auth.AuthResult
 import com.kturker.multiplatform.core.auth.AuthState
@@ -48,6 +50,7 @@ class SettingsViewModelTest {
     private val preferences = InMemoryPreferences()
     private val pendingName = DataStorePendingDisplayName(preferences)
     private val appInfo = FakeAppInfo()
+    private val deletion = AccountDeletionInProgress()
 
     @BeforeTest
     fun setUp() {
@@ -59,7 +62,7 @@ class SettingsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel() = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo)
+    private fun viewModel() = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo, deletion)
 
     private fun TestScope.confirmedDeletion() = viewModel().apply {
         requestDelete()
@@ -87,7 +90,7 @@ class SettingsViewModelTest {
     @Test
     fun showsTheLegalLinksThatAreSet() = runTest {
         val appInfo = FakeAppInfo(listOf(PRIVACY_LINK, TERMS_LINK))
-        val viewModel = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo)
+        val viewModel = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo, deletion)
 
         assertEquals(listOf(PRIVACY_LINK, TERMS_LINK), viewModel.state.value.legalLinks)
     }
@@ -95,7 +98,7 @@ class SettingsViewModelTest {
     @Test
     fun hidesTheLegalLinksWhileTheUrlsAreEmpty() = runTest {
         val appInfo = FakeAppInfo(legalLinks(privacyPolicyUrl = "", termsUrl = ""))
-        val viewModel = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo)
+        val viewModel = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo, deletion)
 
         assertEquals(emptyList(), viewModel.state.value.legalLinks)
     }
@@ -441,7 +444,8 @@ class SettingsViewModelTest {
     }
 
     // Firebase may still refuse after canDeleteNow said yes (a race): the server data is gone already, so the
-    // second round sends DELETE /me again, which the server answers 204 for an account it no longer has
+    // second round deletes only the Firebase user. DELETE /me again would carry a token from after the deletion,
+    // which the server takes for a new account.
     @Test
     fun deleteUserRaceAsksForReauthAndTheSecondRoundFinishes() = runTest {
         auth.deleteUserResults.clear()
@@ -458,11 +462,199 @@ class SettingsViewModelTest {
             listOf(
                 "canDeleteNow", "deleteServerAccount", "deleteUser",
                 "signInWithGoogle", "forgetToken",
-                "canDeleteNow", "deleteServerAccount", "deleteUser", "signOut", "forgetToken",
+                "canDeleteNow", "deleteUser", "signOut", "forgetToken",
             ),
             log - "spaces"
         )
         assertEquals(AuthState.SignedOut, auth.state.value)
+    }
+
+    // Re-authentication comes before DELETE /me: an old session signs in again first, and the server is asked once
+    @Test
+    fun anOldSessionSignsInAgainBeforeTheServerDataIsDeleted() = runTest {
+        auth.canDeleteNowResults.clear()
+        auth.canDeleteNowResults.addAll(listOf(AuthResult.NeedsRecentLogin, AuthResult.Success))
+        val viewModel = confirmedDeletion()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.needsReauth)
+
+        viewModel.reauthWithGoogle()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                "canDeleteNow",
+                "signInWithGoogle", "forgetToken",
+                "canDeleteNow", "deleteServerAccount", "deleteUser", "signOut", "forgetToken",
+            ),
+            log - "spaces"
+        )
+    }
+
+    // A server deletion that failed is sent again in the next round: only one that succeeded is skipped
+    @Test
+    fun aFailedServerDeletionIsSentAgainNextTime() = runTest {
+        repository.deleteServerAccountResult = RestResult.Error(DataError.Network)
+        val viewModel = confirmedDeletion()
+        advanceUntilIdle()
+
+        repository.deleteServerAccountResult = RestResult.Success(Unit)
+        viewModel.requestDelete()
+        advanceUntilIdle()
+        viewModel.confirmDelete()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                "canDeleteNow", "deleteServerAccount",
+                "canDeleteNow", "deleteServerAccount", "deleteUser", "signOut", "forgetToken",
+            ),
+            log.filter { it != "spaces" }
+        )
+    }
+
+    // Server data gone, Firebase wants a fresh sign-in, the user taps Delete again: no GET /spaces with the old token
+    // (it would get ACCOUNT_DELETED and sign out, leaving the Firebase user behind), and no sign-out
+    @Test
+    fun deletingAgainAfterTheServerDeletionLoadsNoSpaces() = runTest {
+        auth.deleteUserResults.clear()
+        auth.deleteUserResults.addAll(listOf(AuthResult.NeedsRecentLogin, AuthResult.Success))
+        val viewModel = confirmedDeletion()
+        advanceUntilIdle()
+        assertTrue(viewModel.state.value.needsReauth)
+        log.clear()
+
+        viewModel.requestDelete()
+        advanceUntilIdle()
+
+        assertFalse("spaces" in log)
+        assertEquals(emptyList(), auth.signOutReasons)
+        assertTrue(viewModel.state.value.confirmingDelete)
+        assertFalse(viewModel.state.value.loadingSharedSpaces)
+        assertTrue(deletion.isActiveFor("u1"))
+    }
+
+    // Another call (the launch's spaces refresh) gets ACCOUNT_DELETED while DELETE /me runs: no sign-out, and the
+    // Firebase user is still deleted
+    @Test
+    fun aBackgroundAccountDeletedDuringTheDeletionDoesNotSignOut() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        repository.deleteServerAccountGate = gate
+        confirmedDeletion()
+        advanceUntilIdle()
+        assertTrue(deletion.isActiveFor("u1"))
+
+        AccountDeletedSignOut(auth, deletion, this).signOut(tokens)
+        advanceUntilIdle()
+        assertEquals(emptyList(), auth.signOutReasons)
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("canDeleteNow", "deleteServerAccount", "deleteUser", "signOut", "forgetToken"),
+            log.filter { it != "spaces" }
+        )
+        assertEquals(listOf(SignOutReason.USER), auth.signOutReasons)
+    }
+
+    // While a fresh sign-in is asked for between DELETE /me and the Firebase delete, the flag stays set
+    @Test
+    fun theDeletionFlagStaysUntilTheFreshSignInFinishesTheDeletion() = runTest {
+        auth.deleteUserResults.clear()
+        auth.deleteUserResults.addAll(listOf(AuthResult.NeedsRecentLogin, AuthResult.Success))
+        val viewModel = confirmedDeletion()
+        advanceUntilIdle()
+        assertTrue(deletion.isActiveFor("u1"))
+
+        viewModel.reauthWithGoogle()
+        advanceUntilIdle()
+
+        assertFalse(deletion.isActiveFor("u1"))
+        assertEquals(AuthState.SignedOut, auth.state.value)
+    }
+
+    // The screen is left while DELETE /me runs and Firebase then wants a fresh sign-in: nobody is left to finish the
+    // deletion, so the round clears the flag itself
+    @Test
+    fun leavingTheScreenDuringARoundClearsTheFlagWhenTheRoundEnds() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        repository.deleteServerAccountGate = gate
+        auth.deleteUserResults[0] = AuthResult.NeedsRecentLogin
+        val viewModel = confirmedDeletion()
+        advanceUntilIdle()
+        assertTrue(deletion.isActiveFor("u1"))
+
+        viewModel.onScreenLeft()
+        assertTrue(deletion.isActiveFor("u1"))
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("canDeleteNow", "deleteServerAccount", "deleteUser"), log.filter { it != "spaces" })
+        assertFalse(deletion.isActiveFor("u1"))
+    }
+
+    // Left while it asks for a fresh sign-in (no round running): the flag goes at once
+    @Test
+    fun leavingTheScreenWhileAFreshSignInIsAskedForClearsTheFlag() = runTest {
+        auth.deleteUserResults[0] = AuthResult.NeedsRecentLogin
+        val viewModel = confirmedDeletion()
+        advanceUntilIdle()
+        assertTrue(deletion.isActiveFor("u1"))
+
+        viewModel.onScreenLeft()
+
+        assertFalse(deletion.isActiveFor("u1"))
+    }
+
+    @Test
+    fun theDeletionFlagIsClearedAfterSuccess() = runTest {
+        confirmedDeletion()
+        advanceUntilIdle()
+
+        assertFalse(deletion.isActiveFor("u1"))
+    }
+
+    @Test
+    fun theDeletionFlagIsClearedAfterAServerFailure() = runTest {
+        repository.deleteServerAccountResult = RestResult.Error(DataError.Network)
+        confirmedDeletion()
+        advanceUntilIdle()
+
+        assertFalse(deletion.isActiveFor("u1"))
+    }
+
+    // The server data is gone and the Firebase delete failed: the user can still retry, so a background
+    // ACCOUNT_DELETED must not sign them out; the retry deletes only the Firebase user and clears the flag
+    @Test
+    fun aFailedFirebaseDeletionKeepsTheSessionUntilTheRetrySucceeds() = runTest {
+        auth.deleteUserResults.clear()
+        auth.deleteUserResults.addAll(listOf(AuthResult.Failure(AuthFailure.NETWORK), AuthResult.Success))
+        val viewModel = confirmedDeletion()
+        advanceUntilIdle()
+
+        assertEquals(UiError.NETWORK, viewModel.state.value.error)
+        assertTrue(deletion.isActiveFor("u1"))
+
+        AccountDeletedSignOut(auth, deletion, this).signOut(tokens)
+        advanceUntilIdle()
+        assertEquals(emptyList(), auth.signOutReasons)
+
+        viewModel.requestDelete()
+        advanceUntilIdle()
+        viewModel.confirmDelete()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                "canDeleteNow", "deleteServerAccount", "deleteUser",
+                "canDeleteNow", "deleteUser", "signOut", "forgetToken",
+            ),
+            log.filter { it != "spaces" }
+        )
+        assertEquals(listOf(SignOutReason.USER), auth.signOutReasons)
+        assertFalse(deletion.isActiveFor("u1"))
     }
 
     @Test
@@ -676,7 +868,7 @@ class SettingsViewModelTest {
             listOf(
                 "reauthenticateWithAppleToRevoke", "forgetToken", "canDeleteNow", "deleteServerAccount",
                 "revokeAppleToken", "deleteUser",
-                "signInWithAppleToRevoke", "forgetToken", "canDeleteNow", "deleteServerAccount",
+                "signInWithAppleToRevoke", "forgetToken", "canDeleteNow",
                 "revokeAppleToken", "deleteUser", "signOut", "forgetToken",
             ),
             log - "spaces"

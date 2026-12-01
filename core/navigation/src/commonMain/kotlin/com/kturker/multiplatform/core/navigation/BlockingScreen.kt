@@ -12,7 +12,10 @@ import kotlinx.coroutines.flow.flowOf
  * `@Single(binds = [BlockingScreen::class])` and Koin collects them all (getAll), like [LaunchPrompt].
  */
 interface BlockingScreen {
-    /** True while the screen is up. */
+    /**
+     * True while the screen is up, and while it may come up any moment: core/update's is also true at launch until
+     * its update check answers (a few seconds at most), so nothing opens only to be covered.
+     */
     val showing: StateFlow<Boolean>
 }
 
