@@ -49,7 +49,8 @@ class SessionEndedNoticeTest {
             RecordingNavigationManager(),
             FakePendingDisplayName(),
             FakeAppInfo(),
-            AccountDeletionInProgress()
+            AccountDeletionInProgress(),
+            FakePendingAccountDeletion()
         )
 
     @Test

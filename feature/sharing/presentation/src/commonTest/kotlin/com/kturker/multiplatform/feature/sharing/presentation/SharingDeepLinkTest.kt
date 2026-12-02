@@ -46,6 +46,21 @@ class SharingDeepLinkTest {
         assertEquals(InviteDestination("abc"), parse(url))
     }
 
+    // Once APP_LINK_HOST is set, the shared link is the https one: it opens the app where it is installed and a web
+    // page (the host's) where it is not
+    @Test
+    fun inviteUrlUsesTheAppLinkHostOnceItIsSet() {
+        val url = inviteUrl(scheme = "myapp", token = "abc", appLinkHost = "example.com")
+
+        assertEquals("https://example.com/invite/abc", url)
+        assertEquals(InviteDestination("abc"), parse(url, appLinkHost = "example.com"))
+    }
+
+    @Test
+    fun anEmptyAppLinkHostKeepsTheSchemeLink() {
+        assertEquals("myapp://invite/abc", inviteUrl(scheme = "myapp", token = "abc", appLinkHost = ""))
+    }
+
     @Test
     fun anEmptyTokenIsRejected() {
         assertNull(parse("myapp://invite/"))

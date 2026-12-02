@@ -37,7 +37,13 @@ final class InsightsBridge: NSObject, IosInsightsBridge {
         Analytics.setAnalyticsCollectionEnabled(enabled)
     }
 
+    // Info.plist starts Crashlytics off too (FirebaseCrashlyticsCollectionEnabled): it follows the same answer
     func setCrashReportsEnabled(enabled: Bool) {
         Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(enabled)
+    }
+
+    // Crash reports kept on the device while collection is off: Kotlin deletes them when the user refuses
+    func deleteUnsentCrashReports() {
+        Crashlytics.crashlytics().deleteUnsentReports()
     }
 }

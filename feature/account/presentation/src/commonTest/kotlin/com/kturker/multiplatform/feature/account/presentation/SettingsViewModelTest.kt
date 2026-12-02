@@ -51,6 +51,7 @@ class SettingsViewModelTest {
     private val pendingName = DataStorePendingDisplayName(preferences)
     private val appInfo = FakeAppInfo()
     private val deletion = AccountDeletionInProgress()
+    private val pendingDeletion = FakePendingAccountDeletion()
 
     @BeforeTest
     fun setUp() {
@@ -62,7 +63,10 @@ class SettingsViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel() = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo, deletion)
+    private fun viewModel() = viewModel(appInfo)
+
+    private fun viewModel(appInfo: FakeAppInfo) =
+        SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo, deletion, pendingDeletion)
 
     private fun TestScope.confirmedDeletion() = viewModel().apply {
         requestDelete()
@@ -90,7 +94,7 @@ class SettingsViewModelTest {
     @Test
     fun showsTheLegalLinksThatAreSet() = runTest {
         val appInfo = FakeAppInfo(listOf(PRIVACY_LINK, TERMS_LINK))
-        val viewModel = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo, deletion)
+        val viewModel = viewModel(appInfo)
 
         assertEquals(listOf(PRIVACY_LINK, TERMS_LINK), viewModel.state.value.legalLinks)
     }
@@ -98,7 +102,7 @@ class SettingsViewModelTest {
     @Test
     fun hidesTheLegalLinksWhileTheUrlsAreEmpty() = runTest {
         val appInfo = FakeAppInfo(legalLinks(privacyPolicyUrl = "", termsUrl = ""))
-        val viewModel = SettingsViewModel(repository, auth, tokens, navigation, pendingName, appInfo, deletion)
+        val viewModel = viewModel(appInfo)
 
         assertEquals(emptyList(), viewModel.state.value.legalLinks)
     }
@@ -380,6 +384,79 @@ class SettingsViewModelTest {
         advanceUntilIdle()
 
         assertEquals("Ada", preferences.data.first()[stringPreferencesKey("pendingDisplayName_u1")])
+    }
+
+    // The app may be closed between DELETE /me and the Firebase delete: the mark is stored before the latter starts
+    @Test
+    fun theServerDeletionIsMarkedBeforeTheFirebaseUserIsDeleted() = runTest {
+        auth.usesApple = true
+        val gate = CompletableDeferred<Unit>()
+        auth.revokeGate = gate
+        confirmedDeletion()
+        advanceUntilIdle()
+
+        assertEquals(listOf("markDeletion:u1"), pendingDeletion.log)
+        assertTrue(pendingDeletion.isPending("u1"))
+        assertEquals("revokeAppleToken", log.last())
+
+        gate.complete(Unit)
+        advanceUntilIdle()
+    }
+
+    @Test
+    fun theMarkIsClearedOnceTheFirebaseUserIsDeleted() = runTest {
+        confirmedDeletion()
+        advanceUntilIdle()
+
+        assertEquals(listOf("markDeletion:u1", "clearDeletion:u1"), pendingDeletion.log)
+        assertFalse(pendingDeletion.isPending("u1"))
+    }
+
+    // The next start finishes it (AccountDeletionResume) if the user leaves without a successful retry
+    @Test
+    fun aFailedFirebaseDeletionKeepsTheMark() = runTest {
+        auth.deleteUserResults[0] = AuthResult.Failure(AuthFailure.NETWORK)
+
+        confirmedDeletion()
+        advanceUntilIdle()
+
+        assertTrue(pendingDeletion.isPending("u1"))
+    }
+
+    @Test
+    fun aFreshSignInThatFinishesTheDeletionClearsTheMark() = runTest {
+        auth.deleteUserResults.clear()
+        auth.deleteUserResults.addAll(listOf(AuthResult.NeedsRecentLogin, AuthResult.Success))
+        val viewModel = confirmedDeletion()
+        advanceUntilIdle()
+        assertTrue(pendingDeletion.isPending("u1"))
+
+        viewModel.reauthWithGoogle()
+        advanceUntilIdle()
+
+        assertFalse(pendingDeletion.isPending("u1"))
+        assertEquals(AuthState.SignedOut, auth.state.value)
+    }
+
+    // The server data is still there: nothing to finish on the next start
+    @Test
+    fun aServerFailureStoresNoMark() = runTest {
+        repository.deleteServerAccountResult = RestResult.Error(DataError.Http(500))
+
+        confirmedDeletion()
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), pendingDeletion.log)
+    }
+
+    @Test
+    fun aCheckThatAsksForAFreshSignInStoresNoMark() = runTest {
+        auth.canDeleteNowResults[0] = AuthResult.NeedsRecentLogin
+
+        confirmedDeletion()
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), pendingDeletion.log)
     }
 
     @Test

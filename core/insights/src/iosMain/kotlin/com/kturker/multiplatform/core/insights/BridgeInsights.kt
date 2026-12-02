@@ -48,6 +48,10 @@ internal class BridgeInsights(private val bridge: () -> IosInsightsBridge?) : In
         configured()?.setCrashReportsEnabled(enabled)
     }
 
+    override fun deleteUnsentCrashReports() {
+        configured()?.deleteUnsentCrashReports()
+    }
+
     private fun configured(): IosInsightsBridge? = bridge()?.takeIf { it.isConfigured }
 }
 

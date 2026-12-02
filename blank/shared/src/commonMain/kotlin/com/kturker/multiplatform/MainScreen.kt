@@ -56,7 +56,7 @@ fun MainScreen(navigationManager: NavigationManager = koinInject()) {
 
     // cmpose:backend
     // The sign-in gate (SessionGate.kt): nothing until the restored session is known, then the sign-in while
-    // nobody is signed in, else the guide; an invite link opened while signed out shows after the sign-in
+    // nobody is signed in, else the guide; a link (an invite's too) opened before the sign-in opens after it
     // /cmpose:backend
     // cmpose:backend-off: val start: NavigationCommand.Destination = GuideDestination
     val start: NavigationCommand.Destination = rememberSessionStart(GuideDestination, navigationManager) ?: return

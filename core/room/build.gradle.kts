@@ -6,6 +6,8 @@ plugins {
 kotlin {
     sourceSets {
         commonMain.dependencies {
+            // LocalDataCleaner (RoomDataCleaner)
+            implementation(projects.core.domain)
             api(libs.androidx.room.runtime)
             implementation(libs.androidx.sqlite.bundled)
         }

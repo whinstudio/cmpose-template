@@ -30,6 +30,7 @@ class BridgeInsightsTest {
         insights.setUserId("u1")
         insights.setAnalyticsEnabled(false)
         insights.setCrashReportsEnabled(true)
+        insights.deleteUnsentCrashReports()
 
         assertTrue(insights.isEnabled)
         assertEquals(
@@ -38,7 +39,8 @@ class BridgeInsightsTest {
                 "event:screen_view:{screen=home}",
                 "user:u1",
                 "analytics:false",
-                "crashReports:true"
+                "crashReports:true",
+                "deleteUnsentCrashReports"
             ),
             registered.calls
         )
@@ -100,5 +102,9 @@ internal class FakeIosInsightsBridge(override val isConfigured: Boolean = true) 
 
     override fun setCrashReportsEnabled(enabled: Boolean) {
         calls += "crashReports:$enabled"
+    }
+
+    override fun deleteUnsentCrashReports() {
+        calls += "deleteUnsentCrashReports"
     }
 }

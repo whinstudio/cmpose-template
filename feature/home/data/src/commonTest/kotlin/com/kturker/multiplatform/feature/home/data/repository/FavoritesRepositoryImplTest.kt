@@ -70,4 +70,8 @@ private class FakeFavoriteUserDao : FavoriteUserDao {
     override suspend fun deleteByLogin(login: String) {
         deleted += login
     }
+
+    override suspend fun deleteAll() {
+        rows.value = emptyList()
+    }
 }

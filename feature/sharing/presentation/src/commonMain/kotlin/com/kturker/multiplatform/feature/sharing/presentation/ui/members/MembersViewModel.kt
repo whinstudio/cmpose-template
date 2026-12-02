@@ -11,14 +11,13 @@ import com.kturker.multiplatform.core.api.Space
 import com.kturker.multiplatform.core.auth.AuthService
 import com.kturker.multiplatform.core.auth.SessionTokens
 import com.kturker.multiplatform.core.domain.RestResult
-import com.kturker.multiplatform.core.navigation.DEEP_LINK_SCHEME
 import com.kturker.multiplatform.core.navigation.NavigationCommand
 import com.kturker.multiplatform.core.navigation.NavigationManager
 import com.kturker.multiplatform.core.presentation.CoreViewModel
 import com.kturker.multiplatform.feature.sharing.contract.MembersDestination
 import com.kturker.multiplatform.feature.sharing.contract.SelectedSpace
+import com.kturker.multiplatform.feature.sharing.presentation.data.InviteLinks
 import com.kturker.multiplatform.feature.sharing.presentation.data.SpacesRepository
-import com.kturker.multiplatform.feature.sharing.presentation.data.inviteUrl
 import com.kturker.multiplatform.feature.sharing.presentation.share.InviteText
 import com.kturker.multiplatform.feature.sharing.presentation.share.TextSharer
 import com.kturker.multiplatform.feature.sharing.presentation.ui.BackendFailures
@@ -40,7 +39,8 @@ private val log = Logger.withTag("Sharing")
 
 /**
  * A space's members. The owner changes roles, removes members and shares invite links: Share asks for the role,
- * creates a single-use link (POST spaces/{id}/invites) and hands "<text>: <link>" to the platform's share sheet.
+ * creates a single-use link (POST spaces/{id}/invites) and hands "<text>: <link>" to the platform's share sheet
+ * (the https link once APP_LINK_HOST is set, see [InviteLinks]).
  * The owner also sees the links not yet used (GET spaces/{id}/invites) and revokes one after a confirmation.
  * "(you)" marks the member whose id is the backend's id for the signed-in user (GET me).
  */
@@ -53,6 +53,7 @@ internal class MembersViewModel(
     private val selectedSpace: SelectedSpace,
     private val sharer: TextSharer,
     private val inviteText: InviteText,
+    private val inviteLinks: InviteLinks,
     @Provided private val navigationManager: NavigationManager
 ) : CoreViewModel(),
     MembersActions {
@@ -88,7 +89,7 @@ internal class MembersViewModel(
     override fun share(role: Role) = act(reload = true, quota = SharingError.INVITE_LIMIT) {
         val link = repository.invite(spaceId, role)
         if (link is RestResult.Success) {
-            sharer.share(inviteText.of(inviteUrl(scheme = DEEP_LINK_SCHEME, token = link.result.token)))
+            sharer.share(inviteText.of(inviteLinks.of(link.result.token)))
         }
         link
     }

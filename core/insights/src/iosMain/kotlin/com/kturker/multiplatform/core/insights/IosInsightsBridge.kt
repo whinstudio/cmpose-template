@@ -30,6 +30,9 @@ interface IosInsightsBridge {
 
     // Crashlytics
     fun setCrashReportsEnabled(enabled: Boolean)
+
+    // Crashlytics: the crash reports kept on the device and not sent yet
+    fun deleteUnsentCrashReports()
 }
 
 object IosInsights {

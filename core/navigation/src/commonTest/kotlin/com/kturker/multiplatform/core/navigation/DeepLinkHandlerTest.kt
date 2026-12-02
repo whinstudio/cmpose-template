@@ -33,8 +33,11 @@ class DeepLinkHandlerTest {
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         navigationManager = NavigationManagerImpl()
-        handler = DeepLinkHandler(navigationManager = navigationManager, routes = { listOf(SettingsRoute) })
+        handler = handler(gate = null)
     }
+
+    private fun handler(gate: DeepLinkGate?) =
+        DeepLinkHandler(navigationManager = navigationManager, gate = gate, routes = { listOf(SettingsRoute) })
 
     @AfterTest
     fun tearDown() {
@@ -60,6 +63,61 @@ class DeepLinkHandlerTest {
 
         navigationManager.navigationCommandFlow.test {
             expectNoEvents()
+        }
+    }
+
+    // Without a gate (an app without the sign-in), a link opens at once
+    @Test
+    fun withoutAGateALinkOpensAtOnce() = runTest {
+        assertTrue(handler(gate = null).handle("multiplatform://settings"))
+
+        navigationManager.navigationCommandFlow.test {
+            assertEquals(Preferences, awaitItem())
+        }
+    }
+
+    // The gate keeps the link (the sign-in is not done): nothing opens now, the gate opens it later
+    @Test
+    fun aLinkTheGateKeepsDoesNotOpen() = runTest {
+        val gate = RecordingGate(keeps = true)
+
+        assertTrue(handler(gate).handle("multiplatform://settings"))
+
+        assertEquals(listOf<NavigationCommand.Destination>(Preferences), gate.offered)
+        navigationManager.navigationCommandFlow.test {
+            expectNoEvents()
+        }
+    }
+
+    @Test
+    fun aLinkTheGateLetsThroughOpensAtOnce() = runTest {
+        val gate = RecordingGate(keeps = false)
+
+        assertTrue(handler(gate).handle("multiplatform://settings"))
+
+        assertEquals(listOf<NavigationCommand.Destination>(Preferences), gate.offered)
+        navigationManager.navigationCommandFlow.test {
+            assertEquals(Preferences, awaitItem())
+        }
+    }
+
+    // An unknown link never reaches the gate
+    @Test
+    fun anUnknownLinkIsNotOfferedToTheGate() = runTest {
+        val gate = RecordingGate(keeps = true)
+
+        assertFalse(handler(gate).handle("multiplatform://nowhere"))
+        assertTrue(handler(gate).handle("multiplatform://"))
+
+        assertEquals(emptyList(), gate.offered)
+    }
+
+    private class RecordingGate(private val keeps: Boolean) : DeepLinkGate {
+        val offered = mutableListOf<NavigationCommand.Destination>()
+
+        override fun hold(destination: NavigationCommand.Destination): Boolean {
+            offered += destination
+            return keeps
         }
     }
 }

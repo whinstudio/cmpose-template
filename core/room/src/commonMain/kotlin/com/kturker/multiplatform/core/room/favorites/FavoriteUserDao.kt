@@ -18,4 +18,7 @@ interface FavoriteUserDao {
 
     @Query("DELETE FROM favorite_users WHERE login = :login")
     suspend fun deleteByLogin(login: String)
+
+    @Query("DELETE FROM favorite_users")
+    suspend fun deleteAll()
 }

@@ -3,6 +3,7 @@ package com.kturker.multiplatform.core.auth
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -52,6 +53,12 @@ internal class GoogleSignInAndroid(private val context: Context) {
             log.e(e) { "Google ID token could not be read" }
             SocialToken.Failed(AuthFailure.UNKNOWN)
         }
+    }
+
+    // Credential Manager forgets the account it offered last, so the next sign-in shows the account picker again.
+    // A failure throws (ClearCredentialException); the sign-out goes on without it.
+    suspend fun signOut() {
+        CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
     }
 
     // The google-services plugin writes the OAuth web client ID into the app's resources; a library

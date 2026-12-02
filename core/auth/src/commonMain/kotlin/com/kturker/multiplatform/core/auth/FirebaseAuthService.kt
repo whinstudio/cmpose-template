@@ -19,10 +19,14 @@ import kotlinx.coroutines.flow.stateIn
 
 private val log = Logger.withTag("Auth")
 
-/** [AuthService] over Firebase Auth (GitLive's common API); social sign-in's platform half is [social]. */
+/**
+ * [AuthService] over Firebase Auth (GitLive's common API); social sign-in's platform half is [social]. A sign-out
+ * also clears the user's data on the device and the platform's Google sign-in ([deviceSignOut]).
+ */
 internal class FirebaseAuthService(
     private val auth: FirebaseAuth,
     private val social: SocialSignIn,
+    private val deviceSignOut: DeviceSignOut,
     scope: CoroutineScope
 ) : AuthService {
 
@@ -78,7 +82,7 @@ internal class FirebaseAuthService(
     override suspend fun signOut(reason: SignOutReason) {
         if (reason == SignOutReason.SESSION_ENDED) notice.post()
         revocation.drop()
-        auth.signOut()
+        deviceSignOut.signOut { auth.signOut() }
     }
 
     override fun takeSessionEndedNotice(): Boolean = notice.take()

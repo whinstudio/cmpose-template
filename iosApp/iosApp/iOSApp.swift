@@ -23,6 +23,9 @@ struct iOSApp: App {
         // Once per process; ContentView (and its view controller) is created per window.
         MainViewControllerKt.startKoinAtLaunch()
         // cmpose:backend
+        // A new install starts signed out, whatever the Keychain kept from an earlier one; Koin creates the session
+        // (core:auth) only when it is first asked for, after this.
+        if firebaseConfigured { SignInBridge.signOutIfNewInstall() }
         // Koin resolves the sign-in bridge lazily, so registering it right after Koin starts is early enough.
         SignInRegistrationKt.registerSignInBridge(signIn: SignInBridge(firebaseConfigured: firebaseConfigured))
         // /cmpose:backend

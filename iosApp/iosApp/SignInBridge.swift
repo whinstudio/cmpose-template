@@ -63,6 +63,30 @@ final class SignInBridge: NSObject, IosSignInBridge {
         }
     }
 
+    /// Account sign-out and deletion: GoogleSignIn keeps the account in the Keychain until it is signed out.
+    func signOut() {
+        DispatchQueue.main.async {
+            GIDSignIn.sharedInstance.signOut()
+        }
+    }
+
+    /// UserDefaults is deleted with the app, the Keychain is not: a reinstall would find the previous install's
+    /// Firebase session (and GoogleSignIn's account) and sign that user in again. The first launch of an install,
+    /// which has no flag yet, signs out of both. The flag is set only once that worked: should Firebase fail, the
+    /// next launch tries again. Call it after FirebaseApp.configure() and before Kotlin reads the session.
+    static func signOutIfNewInstall(defaults: UserDefaults = .standard) {
+        guard !defaults.bool(forKey: installedKey) else { return }
+        do {
+            try Auth.auth().signOut()
+        } catch {
+            return
+        }
+        GIDSignIn.sharedInstance.signOut()
+        defaults.set(true, forKey: installedKey)
+    }
+
+    private static let installedKey = "SignInBridge.installed"
+
     private static func errorName(_ error: NSError) -> String {
         if error.domain == kGIDSignInErrorDomain && error.code == GIDSignInError.canceled.rawValue {
             return "cancelled"

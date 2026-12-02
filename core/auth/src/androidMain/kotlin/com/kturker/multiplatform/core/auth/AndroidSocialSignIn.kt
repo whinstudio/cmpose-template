@@ -22,6 +22,9 @@ internal class AndroidSocialSignIn(
 
     override suspend fun revokeApple(token: String): Boolean = apple.revoke(token)
 
+    // No Activity needed: Credential Manager clears its state with the app's Context
+    override suspend fun signOut() = google.signOut()
+
     private suspend fun withActivity(block: suspend (Activity) -> SocialToken): SocialToken {
         val activity = currentActivity() ?: run {
             Logger.withTag("Auth").e { "No resumed Activity: CurrentActivity.install was not called" }

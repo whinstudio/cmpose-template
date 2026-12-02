@@ -20,6 +20,7 @@ import com.kturker.multiplatform.core.domain.RestResult
 import com.kturker.multiplatform.core.navigation.NavigationCommand
 import com.kturker.multiplatform.core.navigation.NavigationManager
 import com.kturker.multiplatform.feature.account.presentation.data.AccountRepository
+import com.kturker.multiplatform.feature.account.presentation.data.PendingAccountDeletion
 import com.kturker.multiplatform.feature.account.presentation.data.PendingDisplayName
 import com.kturker.multiplatform.feature.account.presentation.data.ProfileSync
 import com.kturker.multiplatform.feature.sharing.contract.SelectedSpace
@@ -293,3 +294,20 @@ internal class FakeAppInfo(override val legalLinks: List<LegalLink> = emptyList(
 
 internal val PRIVACY_LINK = LegalLink(kind = LegalLinkKind.PrivacyPolicy, url = "https://example.com/privacy")
 internal val TERMS_LINK = LegalLink(kind = LegalLinkKind.Terms, url = "https://example.com/terms")
+
+/** Keeps the marked uids in [uids]; appends each mark and clear to [log] (reads are not logged). */
+internal class FakePendingAccountDeletion(val log: MutableList<String> = mutableListOf()) : PendingAccountDeletion {
+    val uids = mutableSetOf<String>()
+
+    override suspend fun mark(uid: String) {
+        log += "markDeletion:$uid"
+        uids += uid
+    }
+
+    override suspend fun isPending(uid: String): Boolean = uid in uids
+
+    override suspend fun clear(uid: String) {
+        log += "clearDeletion:$uid"
+        uids -= uid
+    }
+}

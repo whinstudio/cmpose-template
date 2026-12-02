@@ -47,6 +47,8 @@ internal class AndroidInsights(private val crashlytics: FirebaseCrashlytics, pri
 
     override fun setCrashReportsEnabled(enabled: Boolean) =
         crashlytics.setCrashlyticsCollectionEnabled(enabled)
+
+    override fun deleteUnsentCrashReports() = crashlytics.deleteUnsentReports()
 }
 
 // Analytics takes strings, longs and doubles

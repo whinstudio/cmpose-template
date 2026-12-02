@@ -7,13 +7,17 @@ import com.kturker.multiplatform.core.auth.SessionTokens
 import com.kturker.multiplatform.core.multilang.language.LanguageManager
 import com.kturker.multiplatform.core.multilang.resource.account
 import com.kturker.multiplatform.core.network.BACKEND_CLIENT
+import com.kturker.multiplatform.feature.account.presentation.data.AccountDeletionResume
 import com.kturker.multiplatform.feature.account.presentation.data.AccountRepository
 import com.kturker.multiplatform.feature.account.presentation.data.BackendProfileSync
+import com.kturker.multiplatform.feature.account.presentation.data.DataStorePendingAccountDeletion
 import com.kturker.multiplatform.feature.account.presentation.data.DataStorePendingDisplayName
 import com.kturker.multiplatform.feature.account.presentation.data.KtorAccountRepository
+import com.kturker.multiplatform.feature.account.presentation.data.PendingAccountDeletion
 import com.kturker.multiplatform.feature.account.presentation.data.PendingDisplayName
 import com.kturker.multiplatform.feature.account.presentation.data.PersonalSpaceName
 import com.kturker.multiplatform.feature.account.presentation.data.ProfileSync
+import com.kturker.multiplatform.feature.account.presentation.data.StoredAccountDeletionResume
 import com.kturker.multiplatform.feature.sharing.contract.SelectedSpace
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CoroutineScope
@@ -45,6 +49,21 @@ class AccountModule {
         @Provided dataStore: DataStore<Preferences>
     ): PendingDisplayName = DataStorePendingDisplayName(dataStore)
 
+    @Single
+    internal fun providePendingAccountDeletion(
+        @Provided dataStore: DataStore<Preferences>
+    ): PendingAccountDeletion = DataStorePendingAccountDeletion(dataStore)
+
+    // Run by the app shell's sign-in gate before its first screen (SessionGate.kt)
+    @Single
+    internal fun provideAccountDeletionResume(
+        @Provided auth: AuthService,
+        @Provided tokens: SessionTokens,
+        pendingDeletion: PendingAccountDeletion,
+        pendingName: PendingDisplayName
+    ): AccountDeletionResume =
+        StoredAccountDeletionResume(auth, tokens, pendingDeletion, pendingName)
+
     // Its own scope: the sync outlives the sign-in screen, which closes as soon as the user is signed in
     @Single
     internal fun provideProfileSync(
@@ -53,7 +72,8 @@ class AccountModule {
         personalSpaceName: PersonalSpaceName,
         @Provided tokens: SessionTokens,
         @Provided selectedSpace: SelectedSpace,
-        pendingName: PendingDisplayName
+        pendingName: PendingDisplayName,
+        pendingDeletion: PendingAccountDeletion
     ): ProfileSync = BackendProfileSync(
         repository = repository,
         auth = auth,
@@ -61,6 +81,7 @@ class AccountModule {
         tokens = tokens,
         selectedSpace = selectedSpace,
         pendingName = pendingName,
+        pendingDeletion = pendingDeletion,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     )
 }

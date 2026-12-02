@@ -4,15 +4,21 @@ package com.kturker.multiplatform.di
 
 import com.kturker.multiplatform.core.about.AppInfo
 import com.kturker.multiplatform.core.about.AppVersion
+import com.kturker.multiplatform.PendingDeepLink
 import com.kturker.multiplatform.core.about.LegalLink
 import com.kturker.multiplatform.core.auth.AuthService
 import com.kturker.multiplatform.core.auth.FirebaseAvailability
 import com.kturker.multiplatform.core.auth.SocialSignIn
 import com.kturker.multiplatform.core.auth.SocialToken
 import com.kturker.multiplatform.core.domain.BuildEnvironment
+import com.kturker.multiplatform.core.domain.LocalDataCleaner
+import com.kturker.multiplatform.core.image.ImageCacheCleaner
+import com.kturker.multiplatform.core.navigation.DeepLinkGate
+import com.kturker.multiplatform.core.navigation.DeepLinkHandler
 import com.kturker.multiplatform.core.network.BACKEND_CLIENT
 import com.kturker.multiplatform.core.network.LocalServerStatus
 import com.kturker.multiplatform.core.network.TokenSource
+import com.kturker.multiplatform.feature.account.presentation.data.AccountDeletionResume
 import io.ktor.client.HttpClient
 import org.koin.core.annotation.KoinInternalApi
 import org.koin.core.definition.Kind
@@ -23,6 +29,7 @@ import org.koin.dsl.module
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 /**
@@ -59,6 +66,39 @@ class BackendBindingsTest {
         assertEquals(Kind.Singleton, statuses.single().kind)
     }
 
+    // The deep link handler keeps links in the gate the session gate opens: one instance for both
+    @Test
+    fun thePendingDeepLinkIsTheHandlersGate() {
+        val gates = definitions.filter { it.primaryType == PendingDeepLink::class }
+
+        assertEquals(1, gates.size)
+        assertEquals(Kind.Singleton, gates.single().kind)
+        assertTrue(DeepLinkGate::class in gates.single().secondaryTypes)
+
+        val koin = koinApplication { modules(appModules()) }.koin
+        assertSame(koin.get<PendingDeepLink>(), koin.get<DeepLinkGate>())
+        assertNotNull(koin.get<DeepLinkHandler>())
+    }
+
+    // The session gate injects it in a composable, outside the classes KoinGraphTest reads
+    @Test
+    fun theAccountDeletionResumeIsDeclared() {
+        val resumes = definitions.filter { it.primaryType == AccountDeletionResume::class }
+
+        assertEquals(1, resumes.size)
+        assertEquals(Kind.Singleton, resumes.single().kind)
+    }
+
+    // The auth service takes every LocalDataCleaner (getAll): each needs its own type, or one would replace the other.
+    // The image cache always has one; the database's comes with core/room.
+    @Test
+    fun everyLocalDataCleanerHasItsOwnType() {
+        val cleaners = definitions.filter { LocalDataCleaner::class in it.secondaryTypes }.map { it.primaryType }
+
+        assertTrue(ImageCacheCleaner::class in cleaners)
+        assertEquals(cleaners.size, cleaners.toSet().size)
+    }
+
     // Resolved, not only declared: its engine, the build type, the app's version, the token source and the auth
     // service (which ends the session on ACCOUNT_DELETED) all come from the graph. The token source, the app info,
     // Firebase's availability and the social sign-in are stand-ins here: the real ones ask Android for a Context,
@@ -83,6 +123,8 @@ class BackendBindingsTest {
             override suspend fun appleForCurrentUser() = SocialToken.Cancelled
 
             override suspend fun revokeApple(token: String) = false
+
+            override suspend fun signOut() = Unit
         }
         val koin = koinApplication {
             allowOverride(true)

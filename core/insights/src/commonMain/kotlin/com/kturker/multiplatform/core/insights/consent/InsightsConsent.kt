@@ -10,8 +10,9 @@ enum class AnalyticsConsent { Unknown, Granted, Denied }
 
 /**
  * Where the answers are kept: the platform's own key-value storage (SharedPreferences, NSUserDefaults), not
- * core/database, which a project without DataStore does not have. A new store has no analytics answer and crash
- * reports on. Each save writes its own key only, so a quick second change cannot put back the other's older value.
+ * core/database, which a project without DataStore does not have. A new store has no analytics answer and
+ * the crash switch on (it takes effect only once the user agrees to analytics). Each save writes its own key only,
+ * so a quick second change cannot put back the other's older value.
  */
 interface InsightsConsentStore {
     val analytics: AnalyticsConsent
@@ -23,16 +24,26 @@ interface InsightsConsentStore {
 }
 
 /**
- * Analytics stays off until the user agrees; crash reports are on until the user turns them off. Firebase starts
- * with Analytics already off (the manifest's and Info.plist's FIREBASE_ANALYTICS_COLLECTION_ENABLED), and [apply]
- * turns on what the saved answers allow. Each answer is saved and reaches Firebase at once.
+ * Analytics and crash reports stay off until the user agrees, and go off again when the user withdraws: both follow
+ * the analytics answer, and the crash switch can turn crash reports off on top of it. Firebase starts with both
+ * already off (the manifest's firebase_analytics_collection_enabled and firebase_crashlytics_collection_enabled,
+ * Info.plist's FIREBASE_ANALYTICS_COLLECTION_ENABLED and FirebaseCrashlyticsCollectionEnabled), and [apply] turns on
+ * what the saved answers allow. Each answer is saved and reaches Firebase at once. While collection is off,
+ * Crashlytics keeps crash reports on the device and sends them once it is on: whenever crash reports are not allowed
+ * after an answer (a refusal, a withdrawal, the crash switch off) the unsent ones are deleted, so they never leave the
+ * device. Before any answer nothing is deleted.
  */
 class InsightsConsentController(private val store: InsightsConsentStore, private val insights: Insights) {
 
     private val analytics = MutableStateFlow(store.analytics)
     val analyticsConsent: StateFlow<AnalyticsConsent> = analytics.asStateFlow()
 
-    private val crashReports = MutableStateFlow(store.crashReports)
+    // The crash switch as saved; Crashlytics is on only while the analytics answer is Granted as well
+    private var crashSwitch = store.crashReports
+
+    private val crashReports = MutableStateFlow(crashReportsAllowed())
+
+    /** Whether crash reports are sent: the analytics answer is Granted and the crash switch is on. */
     val crashReportsEnabled: StateFlow<Boolean> = crashReports.asStateFlow()
 
     /**
@@ -64,7 +75,7 @@ class InsightsConsentController(private val store: InsightsConsentStore, private
      */
     fun apply() {
         insights.setAnalyticsEnabled(analytics.value == AnalyticsConsent.Granted)
-        insights.setCrashReportsEnabled(crashReports.value)
+        applyCrashReports()
         // iOS: Firebase is there only from now on, so the prompt may have become due
         updatePromptPending()
     }
@@ -79,17 +90,29 @@ class InsightsConsentController(private val store: InsightsConsentStore, private
         updatePromptPending()
     }
 
+    /** The crash switch. Saved either way; it turns crash reports on only while the analytics answer is Granted. */
     fun setCrashReports(enabled: Boolean) {
         store.saveCrashReports(enabled)
-        crashReports.value = enabled
-        insights.setCrashReportsEnabled(enabled)
+        crashSwitch = enabled
+        applyCrashReports()
     }
 
     private fun answerAnalytics(answer: AnalyticsConsent) {
         store.saveAnalytics(answer)
         analytics.value = answer
         insights.setAnalyticsEnabled(answer == AnalyticsConsent.Granted)
+        applyCrashReports()
         updatePromptPending()
+    }
+
+    private fun crashReportsAllowed(): Boolean =
+        analytics.value == AnalyticsConsent.Granted && crashSwitch
+
+    private fun applyCrashReports() {
+        val allowed = crashReportsAllowed()
+        crashReports.value = allowed
+        insights.setCrashReportsEnabled(allowed)
+        if (!allowed && analytics.value != AnalyticsConsent.Unknown) insights.deleteUnsentCrashReports()
     }
 
     private fun updatePromptPending() {

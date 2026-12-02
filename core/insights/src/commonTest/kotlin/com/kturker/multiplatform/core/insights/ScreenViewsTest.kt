@@ -104,4 +104,6 @@ private class EventRecordingInsights : Insights {
     override fun setAnalyticsEnabled(enabled: Boolean) = Unit
 
     override fun setCrashReportsEnabled(enabled: Boolean) = Unit
+
+    override fun deleteUnsentCrashReports() = Unit
 }

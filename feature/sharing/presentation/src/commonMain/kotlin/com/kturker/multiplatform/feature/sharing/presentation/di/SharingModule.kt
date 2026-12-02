@@ -8,6 +8,7 @@ import com.kturker.multiplatform.core.multilang.resource.sharing
 import com.kturker.multiplatform.core.network.BACKEND_CLIENT
 import com.kturker.multiplatform.feature.sharing.contract.SelectedSpace
 import com.kturker.multiplatform.feature.sharing.presentation.data.DataStorePendingInviteTokenStore
+import com.kturker.multiplatform.feature.sharing.presentation.data.InviteLinks
 import com.kturker.multiplatform.feature.sharing.presentation.data.KtorSpacesRepository
 import com.kturker.multiplatform.feature.sharing.presentation.data.PendingInviteTokenStore
 import com.kturker.multiplatform.feature.sharing.presentation.data.PersistedSelectedSpace
@@ -46,6 +47,10 @@ class SharingModule {
 
     @Single
     fun provideTextSharer(): TextSharer = ShareSheet()
+
+    // DeepLinkConfig.kt's scheme and APP_LINK_HOST: the https link once the host is set
+    @Single
+    fun provideInviteLinks(): InviteLinks = InviteLinks()
 
     // The app's name and the language are read when the link is shared: both follow the device and the app
     @Single

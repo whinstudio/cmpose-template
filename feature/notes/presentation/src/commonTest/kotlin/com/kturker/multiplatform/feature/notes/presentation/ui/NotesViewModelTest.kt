@@ -103,6 +103,10 @@ private class FakeNoteDao : NoteDao {
     override suspend fun deleteById(id: Long) {
         notes.value = notes.value.filterNot { it.id == id }
     }
+
+    override suspend fun deleteAll() {
+        notes.value = emptyList()
+    }
 }
 
 private class RecordingNavigationManager : NavigationManager {

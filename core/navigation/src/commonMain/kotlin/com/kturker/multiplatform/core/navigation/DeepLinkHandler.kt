@@ -8,11 +8,14 @@ private val log = Logger.withTag("DeepLink")
 
 /**
  * Opens the screen a link points to: Android's MainActivity and iOS's onOpenURL call it through shared's
- * handleDeepLink. Returns false for a link this app does not know (it then just opens).
+ * handleDeepLink. Returns false for a link this app does not know (it then just opens). A [gate] (none without the
+ * backend) may keep the screen until the sign-in.
  */
 @Single
 class DeepLinkHandler(
     private val navigationManager: NavigationManager,
+    // No default value: Koin's generated code passes only the parameters without one (getOrNull when unbound)
+    private val gate: DeepLinkGate?,
     private val routes: () -> List<DeepLinkRoute> = { getKoin().getAll<DeepLinkRoute>().sortedBy { it.pattern } }
 ) {
     fun handle(uri: String): Boolean {
@@ -25,6 +28,10 @@ class DeepLinkHandler(
         if (destination == null) {
             log.w { "Unknown deep link path" }
             return false
+        }
+        if (gate?.hold(destination) == true) {
+            log.d { "Deep link kept: ${destination::class.simpleName}" }
+            return true
         }
         log.d { "Deep link: ${destination::class.simpleName}" }
         navigationManager.navigate(destination)

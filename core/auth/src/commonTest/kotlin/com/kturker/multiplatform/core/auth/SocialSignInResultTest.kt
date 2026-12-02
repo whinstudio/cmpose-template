@@ -14,6 +14,7 @@ class SocialSignInResultTest {
         override suspend fun apple(): SocialToken = throw error
         override suspend fun appleForCurrentUser(): SocialToken = throw error
         override suspend fun revokeApple(token: String): Boolean = throw error
+        override suspend fun signOut(): Unit = throw error
     }
 
     private val unreachedSignIn: suspend (SocialToken) -> AuthResult = { error("Firebase sign-in must not run") }
@@ -40,6 +41,7 @@ class SocialSignInResultTest {
             override suspend fun apple(): SocialToken = SocialToken.Cancelled
             override suspend fun appleForCurrentUser(): SocialToken = SocialToken.Cancelled
             override suspend fun revokeApple(token: String): Boolean = false
+            override suspend fun signOut() = Unit
         }
         val seen = mutableListOf<SocialToken>()
 

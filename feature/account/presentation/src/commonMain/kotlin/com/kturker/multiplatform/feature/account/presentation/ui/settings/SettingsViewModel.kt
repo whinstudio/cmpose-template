@@ -13,7 +13,9 @@ import com.kturker.multiplatform.core.domain.RestResult
 import com.kturker.multiplatform.core.navigation.NavigationCommand
 import com.kturker.multiplatform.core.navigation.NavigationManager
 import com.kturker.multiplatform.core.presentation.CoreViewModel
+import com.kturker.multiplatform.feature.account.presentation.data.AccountDeletionResume
 import com.kturker.multiplatform.feature.account.presentation.data.AccountRepository
+import com.kturker.multiplatform.feature.account.presentation.data.PendingAccountDeletion
 import com.kturker.multiplatform.feature.account.presentation.data.PendingDisplayName
 import com.kturker.multiplatform.feature.account.presentation.data.joinedCount
 import com.kturker.multiplatform.feature.account.presentation.data.sharedOwnedCount
@@ -40,6 +42,8 @@ import org.koin.core.annotation.Provided
  * server answers the repeated DELETE /me with 204. An Apple user signs in again before the deletion, because Firebase
  * does not keep the Apple token and revoking it does not block the deletion. Once the Firebase user is gone, so is a
  * sign-up name of theirs still waiting for Firebase ([PendingDisplayName]): personal data does not outlive the account.
+ * Between DELETE /me and the Firebase delete the account is marked in [PendingAccountDeletion]: should the app be
+ * closed (or the user leave) before the Firebase user is gone, the next start deletes it ([AccountDeletionResume]).
  */
 @KoinViewModel
 internal class SettingsViewModel(
@@ -49,7 +53,8 @@ internal class SettingsViewModel(
     @Provided private val navigationManager: NavigationManager,
     private val pendingName: PendingDisplayName,
     @Provided appInfo: AppInfo,
-    @Provided private val deletion: AccountDeletionInProgress
+    @Provided private val deletion: AccountDeletionInProgress,
+    private val pendingDeletion: PendingAccountDeletion
 ) : CoreViewModel(),
     SettingsActions {
 
@@ -240,6 +245,8 @@ internal class SettingsViewModel(
             return false
         }
         serverDeletedUid = deletingUid
+        // Before the Firebase delete: should the app be closed before it ends, the next start finishes it
+        deletingUid?.let { pendingDeletion.mark(it) }
         return true
     }
 
@@ -251,7 +258,10 @@ internal class SettingsViewModel(
             stopWith(firebase)
             return firebase
         }
-        deletingUid?.let { pendingName.clear(it) }
+        deletingUid?.let {
+            pendingName.clear(it)
+            pendingDeletion.clear(it)
+        }
         // Firebase has signed the user out already; signOut makes it explicit for every listener
         signOutAndForget(SignOutReason.USER)
         _state.update { it.copy(busy = false) }

@@ -83,6 +83,12 @@ Another app may claim the same scheme; for a more unique one, use your package n
 2. Android: uncomment the `autoVerify` intent filter in `AndroidManifest.xml` with your host, and serve `https://<domain>/.well-known/assetlinks.json` with your package name and signing certificate's SHA-256 (`keytool -list -v -keystore …`; Play App Signing shows it in the Play Console).
 3. iOS: serve `https://<domain>/.well-known/apple-app-site-association` (`applinks` → your `TEAMID.bundleId`) and enable Associated Domains for the App ID. If `iosApp/iosApp/iosApp.entitlements` exists, add the `com.apple.developer.associated-domains` key from `iosApp/Configuration/UniversalLinks.entitlements.example` to it, with your domain. If it doesn't, copy that example to `iosApp/iosApp/iosApp.entitlements` with your domain and add `CODE_SIGN_ENTITLEMENTS = iosApp/iosApp.entitlements` to `Config.xcconfig`.
 
+Store builds (`bundleRelease`, an Xcode archive) check this setup: while `APP_LINK_HOST` is set, Android's stops unless `AndroidManifest.xml` has an uncommented `android:autoVerify="true"` intent filter for `https://<APP_LINK_HOST>`, and iOS's stops unless `iosApp/iosApp/iosApp.entitlements` lists `applinks:<APP_LINK_HOST>` under `com.apple.developer.associated-domains`. The well-known files on your domain are not checked. Debug builds, `assembleRelease` and an Xcode `build` do not check. To override, pass `-Pcmpose.allowEmptyAppLinkHost=true` or set `CMPOSE_ALLOW_EMPTY_APP_LINK_HOST=true` in the environment (for an Xcode archive, in the shell that starts `xcodebuild`); the build then logs a warning.
+<!-- cmpose:backend -->
+
+**Invite links need the host.** With `feature/sharing` in the build, Share hands out `https://<APP_LINK_HOST>/invite/<token>` once `APP_LINK_HOST` is set, and the custom-scheme link `multiplatform://invite/<token>` until then: that one opens nothing where the app is not installed, and another app may claim the same scheme. So with `feature/sharing`, store builds also stop while `APP_LINK_HOST` is empty (same override). Serve a page at `https://<APP_LINK_HOST>/invite/<token>` for people without the app (a link to the stores, for example).
+<!-- /cmpose:backend -->
+
 ## Before you ship
 
 - **Privacy policy and terms:** set `PRIVACY_POLICY_URL` and `TERMS_URL` in `core/about/.../LegalUrls.kt`. Both stores ask for a privacy policy URL; while a URL is empty its row stays hidden. Store builds (`bundleRelease`, an Xcode archive) stop while a URL is empty. To override, pass `-Pcmpose.allowEmptyLegalUrls=true`, put `cmpose.allowEmptyLegalUrls=true` in `~/.gradle/gradle.properties` (not the project's tracked `gradle.properties`), or set `CMPOSE_ALLOW_EMPTY_LEGAL_URLS=true` in the environment (this also works for an Xcode archive, but only when Xcode or `xcodebuild` starts from a shell that has the variable, e.g. `CMPOSE_ALLOW_EMPTY_LEGAL_URLS=true xcodebuild archive …`; an Xcode opened from the Dock does not see it).
@@ -130,10 +136,10 @@ To add a table, add an `@Entity` and a `@Dao` in their own package, list the ent
 `core/insights` sends crashes to Firebase Crashlytics and events to Firebase Analytics, on Android and iOS. It stays off (every call does nothing) until you add your Firebase project's config files, which git ignores: `androidApp/google-services.json` and `iosApp/iosApp/GoogleService-Info.plist` (Firebase console → Project settings → your apps). With them, Android applies the google-services and Crashlytics Gradle plugins and iOS configures Firebase at launch; release builds upload the R8 mapping (Android) and the dSYMs (iOS, the *Upload Crashlytics symbols if configured* build step) so crash reports are readable.
 
 - **Crashes** are reported on the next launch. On iOS a Kotlin crash arrives with its Kotlin type and message (CrashKiOS), which is why `iosApp/iosApp/iOSApp.swift` configures Firebase before Kotlin starts. Warnings and errors logged through Kermit become Crashlytics breadcrumbs, and an error logged with a throwable (`log.e(throwable) { "…" }`) becomes a non-fatal issue (`InsightsLogWriter`). Never log tokens, request or response bodies, emails or names.
-- **Consent:** Analytics stays off until the user agrees; crash reports are on until the user turns them off. The app starts with Analytics off (`firebase_analytics_collection_enabled` in `core/insights`' Android manifest, `FIREBASE_ANALYTICS_COLLECTION_ENABLED` in `iosApp/iosApp/Info.plist`), and at launch `InsightsConsentController` hands the saved answers to Firebase. `InsightsConsentDialog` (in `MainScreen`) asks at launch whether usage data may be shared; until the user taps *Allow* or *Don't allow* nothing is saved and it asks again at the next launch (without the config files it does not show). With in-app purchases, the first-launch paywall waits until the user answers or dismisses it (`AnalyticsLaunchPrompt`). While the "Update required" screen is up, the prompt does not show and stays due. `InsightsConsentSettings` has the two switches, *Share usage data* (Analytics) and *Send crash reports* (Crashlytics); each change is saved on the device and reaches Firebase at once. They are in two places: the showcase's settings screen and, in a blank project, the guide's About dialog. When you delete `GuideScreen.kt`, keep `InsightsConsentSettings` in your own settings, so the user can change both answers. The texts are `InsightsConsentTexts` (English); a multilang project provides them in the app's language (the `insights…` strings in `core/multilang`).
+- **Consent:** Analytics and crash reports stay off until the user agrees, turn on when they tap *Allow*, and go off again if they withdraw it; the *Send crash reports* switch can turn crash reports off on top of that. While crash reports are off, Crashlytics keeps them on the device and sends them once they are on, so a refusal, a withdrawal or the switch turned off deletes the unsent ones (`deleteUnsentCrashReports`); before the user answers, nothing is deleted. The app starts with both off (`firebase_analytics_collection_enabled` and `firebase_crashlytics_collection_enabled` in `core/insights`' Android manifest, `FIREBASE_ANALYTICS_COLLECTION_ENABLED` and `FirebaseCrashlyticsCollectionEnabled` in `iosApp/iosApp/Info.plist`), and at launch `InsightsConsentController` hands the saved answers to Firebase. `InsightsConsentDialog` (in `MainScreen`) asks at launch whether usage data may be shared; until the user taps *Allow* or *Don't allow* nothing is saved and it asks again at the next launch (without the config files it does not show). With in-app purchases, the first-launch paywall waits until the user answers or dismisses it (`AnalyticsLaunchPrompt`). While the "Update required" screen is up, the prompt does not show and stays due. `InsightsConsentSettings` has the two switches, *Share usage data* (Analytics) and *Send crash reports* (Crashlytics, usable only while usage data is allowed); each change is saved on the device and reaches Firebase at once. They are in two places: the showcase's settings screen and, in a blank project, the guide's About dialog. When you delete `GuideScreen.kt`, keep `InsightsConsentSettings` in your own settings, so the user can change both answers. The texts are `InsightsConsentTexts` (English); a multilang project provides them in the app's language (the `insights…` strings in `core/multilang`).
 - **Screen views:** `ScreenViewEffect(navController)` in `MainScreen.kt` sends Analytics a `screen_view` for each screen the user opens, only while they allow usage data (the screen that is open when the user allows it is not reported; reporting starts with the next screen they open). Firebase sees one activity / view controller, so it cannot tell the Compose screens apart by itself: its own screen reporting is off (`google_analytics_automatic_screen_reporting_enabled` in `core/insights`' Android manifest, `FirebaseAutomaticScreenReportingEnabled` in `Info.plist`). The name is the destination class without `Destination` (`HomeScreenDestination` → `HomeScreen`); route arguments are never sent, as they can be user data.
 - **The API** is `Insights` (Koin): `logEvent(name, params)`, `setUserId(id)` (your own user id, never an email), `recordNonFatal(throwable)`, `log(message)`. Change the consent answers only through `InsightsConsentController` (`grantAnalytics()`, `denyAnalytics()`, `setCrashReports(enabled)`), which saves them and applies them at every launch.
-- **Try it:** with the config files in place, throw once (`throw RuntimeException("Test crash")` behind a button), open the app again, and the crash shows in the Crashlytics console within minutes. On iOS try it with a Release build: a Debug build makes no dSYMs, so its crash is not processed. For Analytics, allow usage data in the prompt, then turn on DebugView: `adb shell setprop debug.firebase.analytics.app <applicationId>` on Android, the `-FIRDebugEnabled` launch argument on iOS.
+- **Try it:** with the config files in place, allow usage data in the prompt (crash reports wait for it too), throw once (`throw RuntimeException("Test crash")` behind a button), open the app again, and the crash shows in the Crashlytics console within minutes. On iOS try it with a Release build: a Debug build makes no dSYMs, so its crash is not processed. For Analytics, allow usage data in the prompt, then turn on DebugView: `adb shell setprop debug.firebase.analytics.app <applicationId>` on Android, the `-FIRDebugEnabled` launch argument on iOS.
 - On iOS the Firebase SDK comes through Swift Package Manager (`FirebaseCrashlytics`, `FirebaseAnalytics`); Kotlin reaches it through `IosInsightsBridge`, which `iosApp/iosApp/InsightsBridge.swift` implements.
 <!-- /cmpose:insights -->
 
@@ -163,7 +169,10 @@ so `./gradlew allTests` does not run them).
 ## Backend in the app
 
 Sign-in is required: `MainScreen.kt` shows the sign-in screen while nobody is signed in and the app's first screen
-after it (`SessionGate.kt`). When the user changes (sign-out, another account, a session the server ended), the app
+after it (`SessionGate.kt`). A link opened before the sign-in (or on a cold start, before the restored session is
+known) waits and opens after it, on top of the first screen; only the last such link is kept, and a sign-out drops
+it. An invite link instead opens its screen at once, which saves the token and shows the sign-in: the invite survives
+an app restart during the sign-in. When the user changes (sign-out, another account, a session the server ended), the app
 drops the cached token and the previous user's selected space. A start without a connection loads the selected space
 when the connection comes back.
 
@@ -192,8 +201,9 @@ when the connection comes back.
   HEIC included) before an upload.
 - `feature/account`: sign-in and account settings (sign-out, account deletion). Email sign-up asks for a name
   (required, at most 80 characters); it is saved in the Firebase profile and sent to the server with the profile.
-- `feature/sharing`: the user's spaces, their members and invite links (`multiplatform://invite/<token>`); an invite
-  opened while signed out shows after the sign-in.
+- `feature/sharing`: the user's spaces, their members and invite links (`https://<APP_LINK_HOST>/invite/<token>`
+  once `APP_LINK_HOST` is set, `multiplatform://invite/<token>` until then; see "Deep links"); an invite opened while
+  signed out shows after the sign-in.
 - `server/`: the Ktor server (above), an included build.
 
 **Reaching the local server** (debug builds; release builds use `RELEASE_BASE_URL`):
@@ -227,6 +237,16 @@ deep links are not gated and still open their screens over the sign-in screen.
 **Sharing model.** Every record belongs to a space. Each user has a personal space, created on their first request;
 they can create more and invite others as editors or viewers through a link (single use, valid for 7 days). Roles
 rank `OWNER` > `EDITOR` > `VIEWER`. To a non-member a space does not exist: the server answers 404, never 403.
+
+**Email and password accounts.** The template does not verify the email address of an email and password account,
+and it has no password reset: a user who forgets the password cannot get back in. The server shows a member's email
+in member lists only when Firebase marks it as verified, so such a member appears with their name (or as unnamed)
+instead. To add both in an app, use the Firebase Authentication calls in `FirebaseAuthService.kt` (`core/auth`):
+`auth.currentUser?.sendEmailVerification()` after `createUserWithEmailAndPassword` (and again on request, e.g. from
+account settings), and `auth.sendPasswordResetEmail(email)` behind a "Forgot password?" action on the sign-in
+screen. Firebase sends both emails; their text and sender are set in the Firebase console (Authentication →
+Templates). A verified address reaches the server with the next ID token: call `currentUser?.reload()` and refresh
+the token (`getIdToken(true)`) after the user confirms it.
 
 **Adding a table** (copy the shape of `server/src/main/kotlin/.../files/`: repository, routes, migration, tests; then
 go through `server/SECURITY-CHECKLIST.md`):

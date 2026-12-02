@@ -23,6 +23,7 @@ class ProfileSyncTest {
     private val repository = FakeAccountRepository(log)
     private var spaceName = "Kişisel"
     private val pending = FakePendingDisplayName(log)
+    private val pendingDeletion = FakePendingAccountDeletion()
 
     private fun sync(scope: CoroutineScope) = BackendProfileSync(
         repository = repository,
@@ -31,8 +32,36 @@ class ProfileSyncTest {
         tokens = FakeSessionTokens(log),
         selectedSpace = FakeSelectedSpace(log),
         pendingName = pending,
+        pendingDeletion = pendingDeletion,
         scope = scope
     )
+
+    // The server data of this user is gone and the sign-in gate is finishing the deletion: a profile would make the
+    // server create a new account for them, and a name written to Firebase would outlive the deletion
+    @Test
+    fun aUserMarkedForDeletionGetsNoProfile() = runTest {
+        pendingDeletion.uids += "u1"
+        auth.displayName = "Ada"
+        pending.names["u1"] = "Grace"
+        val sync = sync(this)
+
+        sync.afterSignIn()
+        sync.job?.join()
+
+        assertEquals(emptyList(), repository.profiles)
+        assertEquals(listOf("forgetToken"), log)
+    }
+
+    @Test
+    fun anotherUsersMarkDoesNotStopTheProfile() = runTest {
+        pendingDeletion.uids += "u2"
+        val sync = sync(this)
+
+        sync.afterSignIn()
+        sync.job?.join()
+
+        assertEquals(listOf("forgetToken", "updateProfile", "refreshSelectedSpace"), log)
+    }
 
     @Test
     fun aSignInSendsTheFirebaseNameAndTheLocalizedPersonalSpaceName() = runTest {

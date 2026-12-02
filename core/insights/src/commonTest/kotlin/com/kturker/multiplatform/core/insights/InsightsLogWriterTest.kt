@@ -99,6 +99,7 @@ class InsightsLogWriterTest {
         NoOpInsights.log("breadcrumb")
         NoOpInsights.setAnalyticsEnabled(false)
         NoOpInsights.setCrashReportsEnabled(false)
+        NoOpInsights.deleteUnsentCrashReports()
     }
 }
 
@@ -127,4 +128,6 @@ private class RecordingInsights(override val isEnabled: Boolean = true) : Insigh
     override fun setAnalyticsEnabled(enabled: Boolean) = Unit
 
     override fun setCrashReportsEnabled(enabled: Boolean) = Unit
+
+    override fun deleteUnsentCrashReports() = Unit
 }

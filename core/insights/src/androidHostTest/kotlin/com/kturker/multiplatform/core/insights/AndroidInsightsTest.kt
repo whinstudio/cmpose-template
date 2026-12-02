@@ -57,6 +57,7 @@ class AndroidInsightsTest {
 
         insights.setAnalyticsEnabled(true)
         insights.setCrashReportsEnabled(false)
+        insights.deleteUnsentCrashReports()
 
         assertSame(NoOpInsights, insights)
     }

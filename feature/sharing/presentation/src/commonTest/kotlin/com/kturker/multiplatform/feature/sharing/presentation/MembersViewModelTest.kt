@@ -12,6 +12,7 @@ import com.kturker.multiplatform.core.domain.DataError
 import com.kturker.multiplatform.core.domain.RestResult
 import com.kturker.multiplatform.core.navigation.DEEP_LINK_SCHEME
 import com.kturker.multiplatform.feature.sharing.contract.MembersDestination
+import com.kturker.multiplatform.feature.sharing.presentation.data.InviteLinks
 import com.kturker.multiplatform.feature.sharing.presentation.data.SpacesRepository
 import com.kturker.multiplatform.feature.sharing.presentation.share.InviteText
 import com.kturker.multiplatform.feature.sharing.presentation.ui.SharingError
@@ -58,7 +59,10 @@ class MembersViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun viewModel(repository: SpacesRepository = this.repository) = MembersViewModel(
+    private fun viewModel(
+        repository: SpacesRepository = this.repository,
+        appLinkHost: String = ""
+    ) = MembersViewModel(
         savedStateHandle = SavedStateHandle(mapOf(MembersDestination::spaceId.name to "home")),
         repository = repository,
         auth = auth,
@@ -66,6 +70,7 @@ class MembersViewModelTest {
         selectedSpace = selectedSpace,
         sharer = sharer,
         inviteText = InviteText { url -> "Join my list in Test: $url" },
+        inviteLinks = InviteLinks(scheme = DEEP_LINK_SCHEME, appLinkHost = appLinkHost),
         navigationManager = RecordingNavigationManager()
     )
 
@@ -188,6 +193,20 @@ class MembersViewModelTest {
         val text = sharer.shared.single()
         assertTrue(text.contains("$DEEP_LINK_SCHEME://invite/tok"), text)
         assertFalse(viewModel.state.value.choosingInviteRole)
+    }
+
+    @Test
+    fun shareHandsTheHttpsLinkOnceTheAppLinkHostIsSet() = runTest {
+        val viewModel = viewModel(appLinkHost = "example.com")
+        advanceUntilIdle()
+
+        viewModel.startShare()
+        viewModel.share(Role.EDITOR)
+        advanceUntilIdle()
+
+        val text = sharer.shared.single()
+        assertTrue(text.endsWith("https://example.com/invite/tok"), text)
+        assertFalse(text.contains("$DEEP_LINK_SCHEME://"), text)
     }
 
     @Test

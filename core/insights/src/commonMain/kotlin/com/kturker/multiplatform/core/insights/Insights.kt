@@ -27,8 +27,14 @@ interface Insights {
     /** Firebase Analytics. Off until the user agrees: see InsightsConsentController. */
     fun setAnalyticsEnabled(enabled: Boolean)
 
-    /** Crashlytics: crash reports, non-fatals and breadcrumbs. On unless the user turns it off. */
+    /** Crashlytics: crash reports, non-fatals and breadcrumbs. Off until the user agrees: InsightsConsentController. */
     fun setCrashReportsEnabled(enabled: Boolean)
+
+    /**
+     * Deletes the crash reports kept on the device and not sent yet. While crash reports are off, Crashlytics keeps
+     * them and sends them once they are on again: InsightsConsentController deletes them when the user refuses.
+     */
+    fun deleteUnsentCrashReports()
 }
 
 /** No Firebase config: off, and every call returns at once. */
@@ -52,4 +58,6 @@ internal object NoOpInsights : Insights {
     override fun setAnalyticsEnabled(enabled: Boolean) = Unit
 
     override fun setCrashReportsEnabled(enabled: Boolean) = Unit
+
+    override fun deleteUnsentCrashReports() = Unit
 }

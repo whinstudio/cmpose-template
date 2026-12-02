@@ -1,13 +1,30 @@
 package com.kturker.multiplatform.feature.sharing.presentation.data
 
+import com.kturker.multiplatform.core.navigation.APP_LINK_HOST
+import com.kturker.multiplatform.core.navigation.DEEP_LINK_SCHEME
+
 /** The deep link path an invite opens: `<scheme>://invite/<token>` (SharingDeepLink). */
 internal const val INVITE_PATH = "invite"
 
-/** The link an owner shares; the app opens it on the invite's preview. */
+/**
+ * The link an owner shares; the app opens it on the invite's preview. With [appLinkHost] set it is the https App
+ * Link / Universal Link `https://<appLinkHost>/invite/<token>`; with it empty, the `<scheme>://invite/<token>` link.
+ */
 fun inviteUrl(
     scheme: String,
-    token: String
-) = "$scheme://$INVITE_PATH/$token"
+    token: String,
+    appLinkHost: String = ""
+) = if (appLinkHost.isNotEmpty()) {
+    "https://$appLinkHost/$INVITE_PATH/$token"
+} else {
+    "$scheme://$INVITE_PATH/$token"
+}
+
+/** Builds the invite links the members screen shares: from DeepLinkConfig.kt in the app, set by hand in tests. */
+class InviteLinks(private val scheme: String = DEEP_LINK_SCHEME, private val appLinkHost: String = APP_LINK_HOST) {
+    fun of(token: String): String =
+        inviteUrl(scheme = scheme, token = token, appLinkHost = appLinkHost)
+}
 
 /**
  * Whether [token] can be an invite token: the server issues base64url ones (letters, digits, `-` and `_`). Anything

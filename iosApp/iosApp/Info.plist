@@ -52,8 +52,10 @@
             <!-- /cmpose:backend -->
         </array>
         <!-- cmpose:insights -->
-        <!-- Firebase Analytics stays off until the user agrees; InsightsConsentController turns it on then -->
+        <!-- Firebase Analytics and Crashlytics stay off until the user agrees; InsightsConsentController turns them on then -->
         <key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key>
+        <false/>
+        <key>FirebaseCrashlyticsCollectionEnabled</key>
         <false/>
         <!-- Screens are reported by ScreenViewEffect; Firebase's own report would only name the one view controller -->
         <key>FirebaseAutomaticScreenReportingEnabled</key>

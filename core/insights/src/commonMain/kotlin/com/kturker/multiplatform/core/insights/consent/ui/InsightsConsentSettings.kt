@@ -24,7 +24,8 @@ import org.koin.compose.koinInject
 
 /**
  * The privacy switches for your settings screen: usage data (Analytics, off until the user allows it) and crash
- * reports (Crashlytics, on until the user turns it off). Each change is saved and reaches Firebase at once. Without
+ * reports (Crashlytics, which follows the usage data answer: the switch can be used only while usage data is allowed,
+ * and turns crash reports off on top of it). Each change is saved and reaches Firebase at once. Without
  * the Firebase config the answers are still kept, for when you add it. Keep it on your settings screen: the user must
  * be able to change both answers at any time.
  */
@@ -47,12 +48,14 @@ fun InsightsConsentSettings(
             label = texts.analytics,
             description = texts.analyticsDescription,
             checked = analytics == AnalyticsConsent.Granted,
+            enabled = true,
             onCheckedChange = { allowed -> if (allowed) controller.grantAnalytics() else controller.denyAnalytics() }
         )
         ConsentSwitch(
             label = texts.crashReports,
             description = texts.crashReportsDescription,
             checked = crashReports,
+            enabled = analytics == AnalyticsConsent.Granted,
             onCheckedChange = controller::setCrashReports
         )
     }
@@ -63,13 +66,14 @@ private fun ConsentSwitch(
     label: String,
     description: String,
     checked: Boolean,
+    enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
     // The whole row toggles, and reads as one switch to TalkBack / VoiceOver
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp)
@@ -82,6 +86,6 @@ private fun ConsentSwitch(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Switch(checked = checked, onCheckedChange = null)
+        Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
 }

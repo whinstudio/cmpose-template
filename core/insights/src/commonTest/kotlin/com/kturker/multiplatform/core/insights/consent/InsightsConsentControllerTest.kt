@@ -7,7 +7,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 // Analytics stays off until the user agrees, and an unanswered prompt comes back on the next launch; crash reports
-// are on until the user turns them off. Each answer is saved and reaches Firebase at once.
+// follow the same answer, and the crash switch can turn them off on top of it. Each answer is saved and reaches
+// Firebase at once.
 class InsightsConsentControllerTest {
 
     private val store = InMemoryConsentStore()
@@ -56,7 +57,56 @@ class InsightsConsentControllerTest {
     }
 
     @Test
-    fun crashReportsAreOnByDefault() {
+    fun crashReportsStayOffBeforeAnyAnswer() {
+        val controller = InsightsConsentController(store, insights)
+
+        controller.apply()
+        controller.dismissAnalyticsPrompt()
+        controller.setCrashReports(true)
+        controller.apply()
+
+        assertFalse(true in insights.crashReports)
+        assertEquals(listOf(false, false, false), insights.crashReports)
+    }
+
+    @Test
+    fun grantingTurnsCrashReportsOn() {
+        val controller = InsightsConsentController(store, insights)
+        controller.apply()
+
+        controller.grantAnalytics()
+
+        assertEquals(listOf(false, true), insights.crashReports)
+    }
+
+    @Test
+    fun refusingKeepsCrashReportsOff() {
+        val controller = InsightsConsentController(store, insights)
+        controller.apply()
+
+        controller.denyAnalytics()
+
+        assertEquals(listOf(false, false), insights.crashReports)
+    }
+
+    @Test
+    fun withdrawingTurnsCrashReportsOff() {
+        val controller = InsightsConsentController(store, insights)
+        controller.grantAnalytics()
+
+        controller.denyAnalytics()
+
+        assertEquals(listOf(true, false), insights.crashReports)
+
+        // The withdrawn answer holds at the next launch
+        val nextLaunch = InsightsConsentController(store, insights)
+        nextLaunch.apply()
+        assertEquals(listOf(true, false, false), insights.crashReports)
+    }
+
+    @Test
+    fun anEarlierGrantTurnsCrashReportsOnAtStart() {
+        store.saveAnalytics(AnalyticsConsent.Granted)
         val controller = InsightsConsentController(store, insights)
 
         controller.apply()
@@ -66,7 +116,8 @@ class InsightsConsentControllerTest {
     }
 
     @Test
-    fun crashReportsFollowTheSwitch() {
+    fun crashReportsFollowTheSwitchOnceGranted() {
+        store.saveAnalytics(AnalyticsConsent.Granted)
         val controller = InsightsConsentController(store, insights)
         controller.apply()
 
@@ -85,6 +136,99 @@ class InsightsConsentControllerTest {
         nextLaunch.setCrashReports(true)
         assertEquals(listOf(true, false, false, true), insights.crashReports)
         assertTrue(store.crashReports)
+    }
+
+    // The switch alone never turns them on: without the analytics answer they stay off
+    @Test
+    fun theCrashSwitchDoesNotTurnThemOnAfterARefusal() {
+        store.saveAnalytics(AnalyticsConsent.Denied)
+        val controller = InsightsConsentController(store, insights)
+        controller.apply()
+
+        controller.setCrashReports(false)
+        controller.setCrashReports(true)
+
+        assertEquals(listOf(false, false, false), insights.crashReports)
+        assertFalse(controller.crashReportsEnabled.value)
+        assertTrue(store.crashReports)
+    }
+
+    // Crashlytics keeps the reports of a period with collection off and sends them once it is on: a refusal or a
+    // withdrawal deletes them, so crashes from that period never leave the device
+    @Test
+    fun refusingDeletesUnsentCrashReports() {
+        val controller = InsightsConsentController(store, insights)
+        controller.apply()
+
+        controller.denyAnalytics()
+
+        assertEquals(1, insights.unsentCrashReportDeletions)
+    }
+
+    @Test
+    fun withdrawingDeletesUnsentCrashReports() {
+        val controller = InsightsConsentController(store, insights)
+        controller.grantAnalytics()
+
+        controller.denyAnalytics()
+
+        assertEquals(1, insights.unsentCrashReportDeletions)
+    }
+
+    @Test
+    fun grantingDoesNotDeleteUnsentCrashReports() {
+        val controller = InsightsConsentController(store, insights)
+        controller.apply()
+
+        controller.grantAnalytics()
+
+        assertEquals(0, insights.unsentCrashReportDeletions)
+    }
+
+    @Test
+    fun turningTheCrashSwitchOffDeletesUnsentCrashReports() {
+        store.saveAnalytics(AnalyticsConsent.Granted)
+        val controller = InsightsConsentController(store, insights)
+        controller.apply()
+
+        controller.setCrashReports(false)
+
+        assertEquals(1, insights.unsentCrashReportDeletions)
+    }
+
+    // A refusal from an earlier launch: reports kept since then are deleted at start too
+    @Test
+    fun anEarlierRefusalDeletesUnsentCrashReportsAtStart() {
+        store.saveAnalytics(AnalyticsConsent.Denied)
+        val controller = InsightsConsentController(store, insights)
+
+        controller.apply()
+
+        assertEquals(1, insights.unsentCrashReportDeletions)
+    }
+
+    @Test
+    fun anEarlierGrantDoesNotDeleteUnsentCrashReportsAtStart() {
+        store.saveAnalytics(AnalyticsConsent.Granted)
+        val controller = InsightsConsentController(store, insights)
+
+        controller.apply()
+
+        assertEquals(0, insights.unsentCrashReportDeletions)
+    }
+
+    // Until the user answers, the reports stay on the device: an Allow sends them
+    @Test
+    fun nothingIsDeletedBeforeAnyAnswer() {
+        val controller = InsightsConsentController(store, insights)
+
+        controller.apply()
+        controller.dismissAnalyticsPrompt()
+        controller.setCrashReports(false)
+        controller.setCrashReports(true)
+        controller.apply()
+
+        assertEquals(0, insights.unsentCrashReportDeletions)
     }
 
     @Test
@@ -114,7 +258,7 @@ class InsightsConsentControllerTest {
         controller.grantAnalytics()
 
         assertFalse(store.crashReports)
-        assertEquals(listOf(false), insights.crashReports)
+        assertEquals(listOf(false, false), insights.crashReports)
     }
 
     // Two quick changes (the crash switch, then the prompt's answer) each write their own key: neither can put back
@@ -245,6 +389,8 @@ private class KeyRecordingConsentStore : InsightsConsentStore {
 private class SwitchRecordingInsights(override var isEnabled: Boolean = true) : Insights {
     val analytics = mutableListOf<Boolean>()
     val crashReports = mutableListOf<Boolean>()
+    var unsentCrashReportDeletions = 0
+        private set
 
     override fun logEvent(
         name: String,
@@ -266,5 +412,9 @@ private class SwitchRecordingInsights(override var isEnabled: Boolean = true) : 
 
     override fun setCrashReportsEnabled(enabled: Boolean) {
         crashReports += enabled
+    }
+
+    override fun deleteUnsentCrashReports() {
+        unsentCrashReportDeletions++
     }
 }

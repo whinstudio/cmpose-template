@@ -1,3 +1,5 @@
+import convention.AppLinkPlatform
+import convention.registerAppLinkHostCheck
 import convention.registerLegalUrlsCheck
 // cmpose:purchases
 import convention.RevenueCatPlatform
@@ -89,12 +91,16 @@ kotlin {
 // An Xcode archive (ACTION=install) stops while a legal URL in core/about's LegalUrls.kt is empty; an Xcode
 // build (ACTION=build) does not check
 val checkLegalUrls = registerLegalUrlsCheck()
+// ...and while the sharing feature has no APP_LINK_HOST for its invite links, or APP_LINK_HOST is set without
+// applinks:<host> in iosApp.entitlements (README "Deep links")
+val checkAppLinkHost = registerAppLinkHostCheck(AppLinkPlatform.IOS)
 // cmpose:purchases
 // ...and while RevenueCat's iOS key is still a Test Store key (core/purchases' PurchasesKeys.ios.kt)
 val checkRevenueCatKeys = registerRevenueCatKeysCheck(RevenueCatPlatform.IOS)
 // /cmpose:purchases
 if (providers.environmentVariable("ACTION").orNull == "install") {
     tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(checkLegalUrls) }
+    tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(checkAppLinkHost) }
     // cmpose:purchases
     tasks.matching { it.name == "embedAndSignAppleFrameworkForXcode" }.configureEach { dependsOn(checkRevenueCatKeys) }
     // /cmpose:purchases

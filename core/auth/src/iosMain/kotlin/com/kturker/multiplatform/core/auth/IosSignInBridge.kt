@@ -17,6 +17,9 @@ interface IosSignInBridge {
         authorizationCode: String,
         completion: (error: String?) -> Unit
     )
+
+    /** Signs out of GoogleSignIn (GIDSignIn), which otherwise keeps the account in the Keychain. */
+    fun signOut()
 }
 
 internal class IosSocialSignIn(private val bridge: IosSignInBridge) : SocialSignIn {
@@ -41,6 +44,8 @@ internal class IosSocialSignIn(private val bridge: IosSignInBridge) : SocialSign
                 if (continuation.isActive) continuation.resume(error == null)
             }
         }
+
+    override suspend fun signOut() = bridge.signOut()
 }
 
 internal actual fun platformSocialSignIn(): SocialSignIn = IosSocialSignIn(bridge = getKoin().get())

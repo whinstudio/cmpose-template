@@ -11,9 +11,11 @@ import com.kturker.multiplatform.core.auth.AuthService
 import com.kturker.multiplatform.core.auth.AuthState
 import com.kturker.multiplatform.core.auth.SessionTokens
 import com.kturker.multiplatform.core.domain.ConnectivityMonitor
+import com.kturker.multiplatform.core.navigation.DeepLinkGate
 import com.kturker.multiplatform.core.navigation.NavigationCommand
 import com.kturker.multiplatform.core.navigation.NavigationManager
 import com.kturker.multiplatform.feature.account.contract.LoginDestination
+import com.kturker.multiplatform.feature.account.presentation.data.AccountDeletionResume
 import com.kturker.multiplatform.feature.sharing.contract.InviteDestination
 import com.kturker.multiplatform.feature.sharing.contract.SelectedSpace
 import com.kturker.multiplatform.feature.sharing.presentation.data.PendingInviteTokenStore
@@ -22,8 +24,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
+import org.koin.core.annotation.Single
 
 /** Where the app shell goes for a session state. */
 internal sealed interface GateTarget {
@@ -50,6 +56,36 @@ internal fun gateTarget(
 }
 
 /**
+ * The links that wait for the sign-in: kept (the latest only) while the session is not known yet or nobody is signed
+ * in, then handed to [SessionGate] when a user is. Invite links are not kept here: they wait in
+ * PendingInviteTokenStore. Links come from the platform's main thread and the gate's collector; the state changes
+ * atomically, so a link is either kept or opened, never both or neither.
+ */
+@Single(binds = [DeepLinkGate::class])
+internal class PendingDeepLink : DeepLinkGate {
+    private data class Held(val open: Boolean, val link: NavigationCommand.Destination?)
+
+    // Closed from the start: a cold-start link arrives before the restored session is known
+    private val state = MutableStateFlow(Held(open = false, link = null))
+
+    override fun hold(destination: NavigationCommand.Destination): Boolean {
+        // An invite opens at once: signed out, its screen saves the token (PendingInviteTokenStore) and shows the
+        // sign-in, and the saved token outlives the process, which an external sign-in (Google, Apple) may end
+        if (destination is InviteDestination) return false
+        return !state.updateAndGet { if (it.open) it else it.copy(link = destination) }.open
+    }
+
+    /** A user is signed in: later links open at once; returns the kept one. */
+    fun open(): NavigationCommand.Destination? =
+        state.getAndUpdate { Held(open = true, link = null) }.link
+
+    /** Signed out: later links wait for the next sign-in, and one kept now is dropped. */
+    fun close() {
+        state.value = Held(open = false, link = null)
+    }
+}
+
+/**
  * What the shell does for a session change: [start] is the NavHost's first screen (set once, when the restored
  * session is known), [commands] go to the NavigationManager after it.
  */
@@ -60,27 +96,34 @@ internal data class GateStep(val start: NavigationCommand.Destination?, val comm
  * change of user (sign-in, sign-out, another account, a 401 that ended the session) drops the cached bearer token
  * and the previous user's selected space, then opens [home] or the sign-in on a cleared back stack. A signed-in
  * user's spaces load on [scope], and again on each of [reconnections] while no space is shown (an offline start);
- * an invite that waited for the sign-in opens on top of [home], so its Accept and Close go back there. A fresh
- * sign-in as the same user (before deleting the account) changes nothing.
+ * an invite that waited for the sign-in opens on top of [home], so its Accept and Close go back there, and so does
+ * a link kept by [links] (after the invite). A sign-out closes [links] again. A fresh sign-in as the same user (before
+ * deleting the account) changes nothing. A user whose account deletion was interrupted ([deletionResume]) is not let
+ * in: the deletion is finished, which signs them out.
  */
 internal class SessionGate(
     private val home: NavigationCommand.Destination,
     private val tokens: SessionTokens,
     private val selectedSpace: SelectedSpace,
     private val pendingInvites: PendingInviteTokenStore,
+    private val links: PendingDeepLink,
     private val reconnections: Flow<Unit>,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val deletionResume: AccountDeletionResume
 ) {
     private var started = false
     private var uid: String? = null
     private var refresh: Job? = null
 
-    /** Null: nothing to do (still loading, or the same user). */
+    /** Null: nothing to do (still loading, the same user, or a deletion finished for this one). */
     suspend fun onState(state: AuthState): GateStep? {
         if (state == AuthState.Loading) return null
         val newUid = (state as? AuthState.SignedIn)?.uid
         val first = !started
         if (!first && newUid == uid) return null
+        // An interrupted account deletion is finished first: the user is signed out (the next state), never let in.
+        // After the check above: the settings screen's own fresh sign-in (same user) does not start a second delete
+        if (finishesDeletion(newUid)) return null
         started = true
         uid = newUid
 
@@ -93,8 +136,17 @@ internal class SessionGate(
         if (!first || newUid == null) selectedSpace.clear()
         val target = gateTarget(state, pendingInvite = if (newUid != null) pendingInvites.take() else null)
         if (newUid != null) refresh = scope.launch { loadSpaces() }
-        return step(target, first)
+        // A signed-out start keeps the link that started the app; a later sign-out drops the one it finds. Opened
+        // after the last suspension: no link can open on the main thread before this step's commands go out
+        if (newUid == null && !first) links.close()
+        val link = if (newUid != null) links.open() else null
+        val step = step(target, first)
+        return link?.let { step.copy(commands = step.commands + NavigationCommand.NavigateTo(it)) } ?: step
     }
+
+    // True when [uid] was marked and its deletion is finished now (the user signed out)
+    private suspend fun finishesDeletion(uid: String?): Boolean =
+        uid != null && deletionResume.resume(uid)
 
     // The user's job: cancelling it stops the refresh and the reconnection collector together
     private suspend fun loadSpaces() = coroutineScope {
@@ -124,7 +176,8 @@ internal class SessionGate(
 
 /**
  * The NavHost's first screen: null until Firebase reports the restored session (MainScreen shows nothing), then
- * [home] or the sign-in. Later session changes navigate through [navigationManager].
+ * [home] or the sign-in. Later session changes navigate through [navigationManager]. An interrupted account deletion is
+ * finished first ([deletionResume]), so its user never reaches [home].
  */
 @Composable
 internal fun rememberSessionStart(
@@ -134,11 +187,22 @@ internal fun rememberSessionStart(
     tokens: SessionTokens = koinInject(),
     selectedSpace: SelectedSpace = koinInject(),
     pendingInvites: PendingInviteTokenStore = koinInject(),
-    connectivity: ConnectivityMonitor = koinInject()
+    links: PendingDeepLink = koinInject(),
+    connectivity: ConnectivityMonitor = koinInject(),
+    deletionResume: AccountDeletionResume = koinInject()
 ): NavigationCommand.Destination? {
     val scope = rememberCoroutineScope()
     val gate = remember(auth) {
-        SessionGate(home, tokens, selectedSpace, pendingInvites, connectivity.reconnections(), scope)
+        SessionGate(
+            home,
+            tokens,
+            selectedSpace,
+            pendingInvites,
+            links,
+            connectivity.reconnections(),
+            scope,
+            deletionResume
+        )
     }
     var start by remember { mutableStateOf<NavigationCommand.Destination?>(null) }
     LaunchedEffect(gate) {

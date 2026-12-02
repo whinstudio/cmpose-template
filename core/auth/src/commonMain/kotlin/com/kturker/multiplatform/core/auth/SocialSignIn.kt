@@ -10,6 +10,12 @@ interface SocialSignIn {
 
     /** Revokes [token], the one the platform's Apple sign-in returned; false when it could not. */
     suspend fun revokeApple(token: String): Boolean
+
+    /**
+     * Forgets the Google account the platform keeps for the next sign-in (Android: Credential Manager's state, iOS:
+     * GIDSignIn's); Apple keeps nothing to forget.
+     */
+    suspend fun signOut()
 }
 
 sealed interface SocialToken {

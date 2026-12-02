@@ -36,7 +36,11 @@ interface AuthService : TokenSource {
     suspend fun signInWithGoogle(): AuthResult
     suspend fun signInWithApple(): AuthResult
 
-    /** Signs out; [SignOutReason.SESSION_ENDED] leaves a notice the next sign-in screen shows once. */
+    /**
+     * Signs out, and clears what the device keeps of the user: their local data (every LocalDataCleaner in Koin) and
+     * the platform's Google sign-in. Account deletion ends with it as well. [SignOutReason.SESSION_ENDED] leaves a
+     * notice the next sign-in screen shows once.
+     */
     suspend fun signOut(reason: SignOutReason = SignOutReason.USER)
 
     /** True once after a [SignOutReason.SESSION_ENDED] sign-out; the sign-in screen asks when it opens. */

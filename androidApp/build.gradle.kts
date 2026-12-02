@@ -1,3 +1,5 @@
+import convention.AppLinkPlatform
+import convention.registerAppLinkHostCheck
 import convention.registerLegalUrlsCheck
 // cmpose:purchases
 import convention.RevenueCatPlatform
@@ -38,6 +40,10 @@ dependencies {
 // Store builds stop while a legal URL in core/about's LegalUrls.kt is empty; assembleRelease does not check
 val checkLegalUrls = registerLegalUrlsCheck()
 tasks.matching { it.name == "bundleRelease" }.configureEach { dependsOn(checkLegalUrls) }
+// ...and while the sharing feature has no APP_LINK_HOST for its invite links, or APP_LINK_HOST is set without the
+// verified https intent filter in AndroidManifest.xml (README "Deep links")
+val checkAppLinkHost = registerAppLinkHostCheck(AppLinkPlatform.ANDROID)
+tasks.matching { it.name == "bundleRelease" }.configureEach { dependsOn(checkAppLinkHost) }
 // cmpose:purchases
 // ...and while RevenueCat's Android key is still a Test Store key (core/purchases' PurchasesKeys.android.kt)
 val checkRevenueCatKeys = registerRevenueCatKeysCheck(RevenueCatPlatform.ANDROID)
@@ -45,11 +51,17 @@ tasks.matching { it.name == "bundleRelease" }.configureEach { dependsOn(checkRev
 // /cmpose:purchases
 
 // Network monitor: release builds get the no-op artifact, so the real monitor
-// (its manifest, call database and notifications) ships only in debug builds.
+// (its manifest, call database and notifications) ships only in debuggable builds. Every variant whose build
+// type is not debuggable counts as a release build here, whatever its name (a "staging" build type included).
 // The cmpose generator deletes this whole block (first comment line through the closing brace).
-configurations.matching { it.isCanBeResolved && (it.name.startsWith("release") || it.name.contains("Release")) }.configureEach {
-    resolutionStrategy.dependencySubstitution {
-        substitute(module("com.kturker:networkmonitor"))
-            .using(module("com.kturker:networkmonitor-noop:${libs.versions.networkMonitor.get()}"))
+androidComponents.onVariants { variant ->
+    if (!variant.debuggable) {
+        // components: the variant and its test components, so tests run against what the variant ships
+        variant.components.flatMap { listOf(it.compileConfiguration, it.runtimeConfiguration) }.forEach { configuration ->
+            configuration.resolutionStrategy.dependencySubstitution {
+                substitute(module("com.kturker:networkmonitor"))
+                    .using(module("com.kturker:networkmonitor-noop:${libs.versions.networkMonitor.get()}"))
+            }
+        }
     }
 }

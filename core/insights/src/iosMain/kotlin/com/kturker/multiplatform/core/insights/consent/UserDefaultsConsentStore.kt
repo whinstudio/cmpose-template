@@ -11,7 +11,7 @@ internal class UserDefaultsConsentStore(private val defaults: NSUserDefaults = N
         get() = AnalyticsConsent.entries.firstOrNull { it.name == defaults.stringForKey(KEY_ANALYTICS) }
             ?: AnalyticsConsent.Unknown
 
-    // boolForKey reads a missing key as false: crash reports are on until the user turns them off
+    // boolForKey reads a missing key as false: the crash switch is on until the user turns it off
     override val crashReports: Boolean
         get() = defaults.objectForKey(KEY_CRASH_REPORTS) == null || defaults.boolForKey(KEY_CRASH_REPORTS)
 

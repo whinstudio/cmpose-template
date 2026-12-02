@@ -43,6 +43,9 @@ interface ProfileSync {
  * [pendingName] under the user's uid: it still reaches the server at once, and the user's next sign-in without a
  * Firebase name writes it to Firebase again and resends it. A stored name rather than retries, since the app may be
  * closed before a retry.
+ *
+ * Nothing is sent for a user marked in [pendingDeletion]: their server data is gone, the sign-in gate is deleting
+ * their Firebase user, and a profile would make the server create a new account for them.
  */
 internal class BackendProfileSync(
     private val repository: AccountRepository,
@@ -51,6 +54,7 @@ internal class BackendProfileSync(
     private val tokens: SessionTokens,
     private val selectedSpace: SelectedSpace,
     private val pendingName: PendingDisplayName,
+    private val pendingDeletion: PendingAccountDeletion,
     private val scope: CoroutineScope
 ) : ProfileSync {
 
@@ -112,6 +116,11 @@ internal class BackendProfileSync(
         // or the server would rename the previous user's space
         tokens.forget()
         job = scope.launch {
+            // An interrupted account deletion being finished (AccountDeletionResume): no profile, no Firebase name
+            if (uid != null && pendingDeletion.isPending(uid)) {
+                log.i { "Profile not sent: the account is being deleted" }
+                return@launch
+            }
             val profile = Profile(displayName = displayName(uid), personalSpaceName = spaceName)
             if (auth.currentUid() != uid) {
                 log.i { "Profile not sent: the signed-in user changed" }

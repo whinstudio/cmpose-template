@@ -5,14 +5,18 @@ import com.kturker.multiplatform.core.auth.AccountDeletedSignOut
 import com.kturker.multiplatform.core.auth.AccountDeletionInProgress
 import com.kturker.multiplatform.core.auth.AuthService
 import com.kturker.multiplatform.core.auth.BackendImageLoaderCustomizer
+import com.kturker.multiplatform.core.auth.DeviceSignOut
 import com.kturker.multiplatform.core.auth.FirebaseAuthService
 import com.kturker.multiplatform.core.auth.FirebaseAvailability
 import com.kturker.multiplatform.core.auth.SessionTokens
 import com.kturker.multiplatform.core.auth.SocialSignIn
+import com.kturker.multiplatform.core.auth.appImageLoader
 import com.kturker.multiplatform.core.auth.authServiceFor
 import com.kturker.multiplatform.core.auth.platformFirebaseAvailability
 import com.kturker.multiplatform.core.auth.platformSocialSignIn
 import com.kturker.multiplatform.core.domain.BuildEnvironment
+import com.kturker.multiplatform.core.domain.LocalDataCleaner
+import com.kturker.multiplatform.core.image.ImageCacheCleaner
 import com.kturker.multiplatform.core.image.ImageLoaderCustomizer
 import com.kturker.multiplatform.core.network.BACKEND_CLIENT
 import com.kturker.multiplatform.core.network.BackendConfig
@@ -40,17 +44,25 @@ class AuthModule {
 
     // One instance is both the AuthService and core:network's TokenSource (the backend's bearer token).
     // Without a Firebase config it is the Unavailable service, and Firebase.auth is never called.
+    // A sign-out (account deletion ends with one) runs every LocalDataCleaner the app's modules bind: core:room's
+    // tables, the image cache below.
     @Single(binds = [TokenSource::class])
     fun provideAuthService(
         social: SocialSignIn,
-        firebase: FirebaseAvailability
+        firebase: FirebaseAvailability,
+        cleaners: List<LocalDataCleaner>
     ): AuthService = authServiceFor(firebase) {
         FirebaseAuthService(
             auth = Firebase.auth,
             social = social,
+            deviceSignOut = DeviceSignOut(social, cleaners),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         )
     }
+
+    // The app's ImageLoader (core:image's ImageLoaderSetup) keeps the signed-in user's pictures: a sign-out empties it
+    @Single(binds = [LocalDataCleaner::class])
+    fun provideImageCacheCleaner(): ImageCacheCleaner = ImageCacheCleaner.of(::appImageLoader)
 
     @Single
     fun provideSocialSignIn(): SocialSignIn = platformSocialSignIn()
